@@ -60,7 +60,7 @@ export function Hero({ t, push, dive = 0, evening = 0, moon }: { t: number; push
  * `near` is out of focus. Each cloud has its own depth, so they grow and part at different speeds.
  */
 type Plane = "far" | "mid" | "near";
-const DECK: { p: Plane; x: number; y: number; z: number; w: number; flip?: boolean }[] = [
+export const DECK: { p: Plane; x: number; y: number; z: number; w: number; flip?: boolean }[] = [
   { p: "far", x: -900, y: 520, z: 5.2, w: 5200 },
   { p: "far", x: 1500, y: 260, z: 4.8, w: 5400, flip: true },
   { p: "far", x: -300, y: -900, z: 4.5, w: 5600, flip: true },
@@ -72,7 +72,7 @@ const DECK: { p: Plane; x: number; y: number; z: number; w: number; flip?: boole
   { p: "near", x: -2100, y: -1150, z: 2.9, w: 3400 },
   { p: "near", x: -1300, y: 900, z: 1.7, w: 3600 },
 ];
-const START = 1.62, PEAK = 0.16;
+export const START = 1.62, PEAK = 0.16;
 export const dive = (t: number, open: number) => dolly(t, open - START, open - PEAK);
 export function Dive({ t, open, warm = 0 }: { t: number; open: number; warm?: number }) {
   if (t < open - START || t > open + 1.4) return null;
@@ -101,7 +101,7 @@ export function Dive({ t, open, warm = 0 }: { t: number; open: number; warm?: nu
   );
 }
 /** Height over width of the cut cloud bank. */
-const RATIO = 0.2276;
+export const RATIO = 0.2276;
 
 /** The app's own day sky, far behind the windows. */
 export function DaySky({ x, y, t }: { x: number; y: number; t: number }) {

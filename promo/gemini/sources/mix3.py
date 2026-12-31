@@ -1,7 +1,7 @@
 # "Serene View" cut on its own beats, the voice, a build-up, the last hit, and quiet sounds for the real clicks.
 import os,sys,json,subprocess,numpy as np,soundfile as sf
 from scipy.signal import butter,sosfilt,sosfiltfilt,resample_poly,fftconvolve
-F=os.environ.get('FFMPEG','ffmpeg'); W=os.environ['WORK']; HERE=os.environ['PROMO']; sr=48000
+V=os.environ.get('OUT','v3'); F=os.environ.get('FFMPEG','ffmpeg'); W=os.environ['WORK']; HERE=os.environ['PROMO']; sr=48000
 B=60/118; DROP=5.0; beat=lambda n:DROP+n*B; HIT=beat(56); END=39.6; N=int(END*sr); t=np.arange(N)/sr; db=lambda g:10**(g/20); rng=np.random.default_rng(5)
 bp=lambda lo,hi,x,o=2:sosfilt(butter(o,[lo,hi],'band',fs=sr,output='sos'),x,axis=0)
 lp=lambda f,x,o=2:sosfilt(butter(o,f,'low',fs=sr,output='sos'),x,axis=0)
@@ -52,9 +52,9 @@ for n,a0,b0,at in CUTS['cuts']:
     pre=.22 if a0>.3 else a0; i0,i1=int((a0-pre)*vsr),int((b0+.16)*vsr); y=resample_poly(v[i0:i1],sr//1000,vsr//1000); f=int(.05*sr); y[:f]*=np.linspace(0,1,f); g=int(.09*sr); y[-g:]*=np.linspace(1,0,g)
     k=int((at-pre)*sr); y=y[:N-k]; voice[k:k+len(y)]+=y; spans.append((at,at+b0-a0))
 def lvl(y): h=960; e=np.array([(y[i:i+h]**2).mean() for i in range(0,len(y)-h,h)]); return 10*np.log10(e[e>e.max()*10**-2.5].mean())
-voice*=db(-20-lvl(voice)); sf.write(W+'/v3/v0.wav',voice,sr)
-subprocess.run([F,'-v','error','-y','-i',W+'/v3/v0.wav','-af','highpass=f=58,equalizer=f=130:t=q:w=1:g=1.5,equalizer=f=300:t=q:w=1.1:g=-1.8,equalizer=f=3300:t=q:w=.9:g=2,highshelf=f=9000:g=1.5,acompressor=threshold=-23dB:ratio=2.3:attack=14:release=180:makeup=1',W+'/v3/v1.wav'],check=True)
-voice=sf.read(W+'/v3/v1.wav')[0][:N]; voice=np.pad(voice,(0,N-len(voice))); vox=reverb(voice,.4,.075,-19,250,5500)[:N]*db(-16.5-lvl(voice))
+voice*=db(-20-lvl(voice)); sf.write(W+'/'+V+'/v0.wav',voice,sr)
+subprocess.run([F,'-v','error','-y','-i',W+'/'+V+'/v0.wav','-af','highpass=f=58,equalizer=f=130:t=q:w=1:g=1.5,equalizer=f=300:t=q:w=1.1:g=-1.8,equalizer=f=3300:t=q:w=.9:g=2,highshelf=f=9000:g=1.5,acompressor=threshold=-23dB:ratio=2.3:attack=14:release=180:makeup=1',W+'/'+V+'/v1.wav'],check=True)
+voice=sf.read(W+'/'+V+'/v1.wav')[0][:N]; voice=np.pad(voice,(0,N-len(voice))); vox=reverb(voice,.4,.075,-19,250,5500)[:N]*db(-16.5-lvl(voice))
 # ---- balance: the music only gives a little room, mostly in the band of the voice
 act=np.zeros(N)
 for a,b in spans: act[int(max(0,a-.18)*sr):int((b+.1)*sr)]=1
@@ -77,10 +77,10 @@ def air(at,up_,down,g,p0,p1,lo=180,hi=3600):
 air(DROP-.14,1.5,1.1,-15,.3,-.3)
 for i,nb in enumerate((16,24,29,37,41.5,46)): air(beat(nb),.22,.42,-24,(-1)**i*-.5,(-1)**i*.5)
 hit*=db(-3.5*act)[:,None]
-mix=vox+music+up*db(1)+hit+fx; mix*=np.clip((END-.03-t)/1.1,0,1)[:,None]**.8; raw=W+'/v3/raw.wav'; sf.write(raw,mix,sr,subtype='FLOAT')
+mix=vox+music+up*db(1)+hit+fx; mix*=np.clip((END-.03-t)/1.1,0,1)[:,None]**.8; raw=W+'/'+V+'/raw.wav'; sf.write(raw,mix,sr,subtype='FLOAT')
 meas=lambda f:subprocess.run([F,'-hide_banner','-i',f,'-af','ebur128=peak=true','-f','null','-'],capture_output=True,text=True).stderr.split('Summary:')[1]
 I=float(meas(raw).split('I:')[1].split('LUFS')[0]); g=-14.5-I
-subprocess.run([F,'-v','error','-y','-i',raw,'-af',f'volume={g}dB,aresample=192000,alimiter=limit=0.82:attack=5:release=90:level=0,aresample=48000','-c:a','pcm_s16le',HERE+'/public/v3/audio/mix.wav'],check=True)
-print('gain %.1f'%g,' '.join(meas(HERE+'/public/v3/audio/mix.wav').split()))
+subprocess.run([F,'-v','error','-y','-i',raw,'-af',f'volume={g}dB,aresample=192000,alimiter=limit=0.82:attack=5:release=90:level=0,aresample=48000','-c:a','pcm_s16le',HERE+'/public/'+V+'/audio/mix.wav'],check=True)
+print('gain %.1f'%g,' '.join(meas(HERE+'/public/'+V+'/audio/mix.wav').split()))
 R=lambda y,a,b:10*np.log10((y[int(a*sr):int(b*sr)]**2).mean()+1e-12); rest=music+up*db(1)+hit+fx
 print('voice over the rest, dB',[round(R(vox,a,b)-R(rest,a,b),1) for a,b in spans]); print('music alone per 2 s',[round(R(rest,s,s+2)+g,1) for s in range(0,38,2)]); print('hit second vs the one before', round(R(rest,HIT,HIT+.8)-R(rest,HIT-.9,HIT-.1),1))
