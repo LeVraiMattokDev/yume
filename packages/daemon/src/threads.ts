@@ -103,6 +103,7 @@ export class ThreadService {
     const parent = this.deps.store.getThread(id);
     if (!parent) throw new RpcError("not_found", "Parent thread not found");
     if (parent.archivedAt) throw new RpcError("conflict", "Parent thread is archived");
+    if (this.deps.turns.isClosing(id)) throw new RpcError("conflict", "Parent thread is being closed");
     return parent;
   }
 

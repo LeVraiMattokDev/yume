@@ -192,6 +192,11 @@ export class TurnRunner {
     return this.running.has(threadId);
   }
 
+  /** Archiving or deleting the thread has started, even if its agent is still stopping. */
+  isClosing(threadId: string) {
+    return this.paused.get(threadId) === "close";
+  }
+
   /** The turn in progress. `origin`: who asked for it, when it was not the user. */
   current(threadId: string): Pick<ActiveTurn, "turnId" | "origin"> | undefined {
     return this.running.get(threadId);
