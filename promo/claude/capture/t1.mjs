@@ -1,0 +1,15 @@
+import { launch, open, thread, Take } from "./lib.mjs";
+const K = +(process.argv[2] ?? 8);
+const b = await launch(); const v = await open(b); const { page } = v;
+await thread(page, "Reconnect after sleep").click(); await page.mouse.move(900, 560); await page.waitForTimeout(900);
+const T = new Take("t1", v, K); T.at = { x: 900, y: 560 }; await T.start();
+await T.wait(.5);
+const picker = page.locator("main button[aria-haspopup=dialog]").nth(1);
+await T.click(picker, .7); T.mark("open");
+await page.getByRole("option", { name: /Claude Code/ }).waitFor(); await T.wait(.45);
+const row = (n) => page.getByRole("option", { name: n }).first();
+await T.move(row(/Gemini CLI/), .45); await T.wait(.28);
+await T.move(row(/Codex/), .28); await T.wait(.28);
+await T.move(row(/Claude Code/), .28); T.mark("claude"); await T.wait(.35);
+await T.click(row(/Opus/), .5); T.mark("picked"); await T.wait(1.6);
+await T.stop(); await page.screenshot({ path: "l2.jpg", type: "jpeg" }); await b.close();

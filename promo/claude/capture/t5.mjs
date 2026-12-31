@@ -1,0 +1,25 @@
+import { launch, open, thread, Take, daemon } from "./lib.mjs";
+import { createServer } from "node:http"; import { readFileSync } from "node:fs"; import { join } from "node:path";
+const K = +(process.argv[2] ?? 8);
+const c = JSON.parse(readFileSync("compare.json", "utf8")); const d = await daemon();
+const moon = (await d.call("threads.list")).find((t) => t.id === c.threadIds[0]);
+// The dev server of the page: it serves the worktree the agent just edited.
+const types = { html: "text/html", css: "text/css", js: "text/javascript", woff2: "font/woff2" };
+const site = createServer((q, r) => { try { const p = q.url === "/" ? "/index.html" : q.url.split("?")[0]; const body = readFileSync(join(moon.worktree.path, p)); r.writeHead(200, { "content-type": types[p.split(".").pop()], "cache-control": "no-store" }); r.end(body); } catch { r.writeHead(404); r.end(); } }).listen(5173, "127.0.0.1");
+const b = await launch(); const v = await open(b); const { page } = v;
+await page.evaluate(() => localStorage.setItem("yume.toolsWidth", "560")); await page.reload(); await page.getByRole("navigation", { name: "Threads" }).waitFor(); await page.waitForTimeout(1200);
+await thread(page, "Dark mode toggle").click(); await page.waitForTimeout(500);
+await page.getByRole("navigation").getByRole("button", { name: /^Moon/ }).first().click(); await page.waitForTimeout(600);
+await page.keyboard.press("Control+Shift+E");
+await page.getByRole("tree").getByRole("treeitem").filter({ hasText: "theme.js" }).waitFor(); await page.mouse.move(700, 600); await page.waitForTimeout(700);
+const T = new Take("t5", v, K); T.at = { x: 700, y: 600 }; await T.start();
+await T.wait(.1);
+await T.click(page.getByRole("tree").getByRole("treeitem").filter({ hasText: "theme.js" }), .5, [.3, .5]); T.mark("file");
+await page.locator(".yume-code .hljs-keyword").first().waitFor(); await T.wait(1.35);
+await T.click(page.getByRole("tab", { name: "Browser" }).or(page.locator("button[title^='Browser'],button[aria-label^='Browser']")).first(), .5); T.mark("browser"); await T.wait(.25);
+const address = page.getByRole("textbox", { name: "Address" }); await address.waitFor(); await address.focus();
+await page.keyboard.type("localhost:5173"); await T.wait(.12); await page.keyboard.press("Enter"); T.mark("go");
+const f = page.frameLocator("iframe"); await f.getByText("Small tools, made with care").waitFor(); T.mark("page");
+await T.wait(.35);
+await T.click(f.locator(".toggle"), .55); T.mark("dark"); await T.wait(1.7);
+await T.stop(); await page.screenshot({ path: "l5.jpg", type: "jpeg" }); await b.close(); site.close(); d.close();

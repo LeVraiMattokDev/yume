@@ -1,0 +1,15 @@
+import { launch, open, thread, Take, daemon, setSlow, demo } from "./lib.mjs";
+import { writeFileSync } from "node:fs";
+const K = +(process.argv[2] ?? 8);
+const b = await launch(); const v = await open(b); const { page } = v; const d = await daemon();
+const p = (await d.call("projects.list")).find((x) => x.name === "portfolio");
+setSlow(K);
+const T = new Take("t3", v, K); T.at = { x: 860, y: 560 }; await page.mouse.move(860, 560);
+const c = await d.call("compare.start", { projectId: p.id, title: "Dark mode toggle", text: "Add a dark mode toggle", mode: "auto-accept-edits", contenders: ["moon", "star", "cloud"].map((model) => ({ providerId: "mock", model, effort: null })) });
+writeFileSync("compare.json", JSON.stringify(c));
+await thread(page, "Dark mode toggle").click(); await page.mouse.move(860, 560); await page.waitForTimeout(700);
+await T.start();
+for (let i = 0; i < 90; i++) { if ((await page.getByText("Done", { exact: true }).count()) >= 3) break; await T.wait(.1); } T.mark("done");
+await T.wait(1.1);
+await T.move(page.getByRole("button", { name: "Keep this one" }).first(), .6); T.mark("keep"); await T.wait(1);
+await T.stop(); setSlow(1); await page.screenshot({ path: "l2.jpg", type: "jpeg" }); d.close(); await b.close();

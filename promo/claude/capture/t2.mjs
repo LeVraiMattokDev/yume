@@ -1,0 +1,14 @@
+import { launch, open, thread, Take } from "./lib.mjs";
+const K = +(process.argv[2] ?? 8);
+const b = await launch(); const v = await open(b); const { page } = v;
+await page.keyboard.press("Control+n"); await page.getByText("What are we building?").waitFor();
+await page.getByRole("button", { name: /^Project: / }).click(); await page.getByRole("option", { name: "portfolio", exact: true }).click();
+await page.getByRole("radio", { name: "Local" }).click(); await page.mouse.move(1000, 640); await page.waitForTimeout(900);
+const T = new Take("t2", v, K); T.at = { x: 1000, y: 640 }; await T.start();
+await T.wait(.15);
+await T.click(page.getByRole("radio", { name: "Compare" }), .4); T.mark("compare"); await T.wait(.35);
+await T.click(page.getByRole("button", { name: "Add an agent" }), .45); T.mark("third"); await T.wait(.2);
+await page.getByRole("textbox", { name: "Message" }).focus();
+await T.type("Add a dark mode toggle", 26); T.mark("typed");
+await T.move(page.locator("main button[aria-label='Send'], main button[title^='Send']").first(), .4); T.mark("send"); await T.wait(.5);
+await T.stop(); await page.screenshot({ path: "l1.jpg", type: "jpeg" }); await b.close();

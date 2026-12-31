@@ -1,0 +1,1 @@
+Give three agents the same task. Each one works in its own worktree. Keep the one you like.

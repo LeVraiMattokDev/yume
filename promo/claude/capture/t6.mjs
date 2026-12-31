@@ -1,0 +1,16 @@
+import { launch, open, Take, thread } from "./lib.mjs";
+const K = +(process.argv[2] ?? 8);
+const b = await launch(); const v = await open(b); const { page } = v;
+await thread(page, "Dark mode toggle").click(); await page.waitForTimeout(600);
+await page.mouse.move(300, 640); await page.waitForTimeout(300);
+const T = new Take("t6", v, K); T.at = { x: 300, y: 640 }; await T.start();
+await T.click(page.getByRole("button", { name: "Usage", exact: true }), .3); T.mark("usage");
+await page.getByRole("dialog", { name: "Usage" }).waitFor(); await T.wait(1.0);
+await T.click(page.getByRole("dialog", { name: "Usage" }).getByRole("radio", { name: "Tokens" }), .5); T.mark("tokens"); await T.wait(1.2);
+await T.stop(); await page.screenshot({ path: "l6.jpg", type: "jpeg" });
+await page.keyboard.press("Escape"); await page.evaluate(() => __slow(1)); await v.cdp.send("Animation.setPlaybackRate", { playbackRate: 1 });
+await page.getByRole("button", { name: "Settings", exact: true }).click(); await page.getByRole("tab", { name: "Connection" }).click();
+await page.getByRole("button", { name: "Open", exact: true }).first().click(); const mcp = page.getByRole("dialog", { name: "MCP servers" }); await mcp.waitFor(); await page.mouse.move(700, 640); await page.waitForTimeout(700);
+const M = new Take("t7", v, K); M.at = { x: 700, y: 640 }; await M.start(); await M.wait(.25);
+await M.click(page.getByRole("button", { name: "Show tools" }).last(), .45); M.mark("tools"); await page.getByText("list_notes").waitFor(); await M.wait(1.5);
+await M.stop(); await page.screenshot({ path: "l7.jpg", type: "jpeg" }); await b.close();

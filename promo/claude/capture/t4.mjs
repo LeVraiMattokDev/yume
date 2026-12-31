@@ -1,0 +1,13 @@
+import { launch, open, thread, Take, daemon, setSlow } from "./lib.mjs";
+const K = +(process.argv[2] ?? 8);
+const b = await launch(4); const v = await open(b, { width: 1280, height: 720, dpr: 4 }); const { page } = v; const d = await daemon();
+const all = await d.call("threads.list"); const root = all.find((t) => t.title === "Night mode for the app"); const list = all;
+await thread(page, "Night mode for the app").click(); await page.mouse.move(760, 640); await page.waitForTimeout(900);
+setSlow(K * 1.1);
+const T = new Take("t4", { ...v, clip: { x: 0, y: 0, width: 800, height: 450, scale: 0.9 } }, K); T.at = { x: 760, y: 640 }; await T.start();
+const spawn = async (title, model, text, mode = "auto-accept-edits") => { const t = await d.call("threads.create", { projectId: root.projectId, providerId: "mock", model, mode, parentThreadId: root.id, title }); T.mark(title); await d.call("threads.subscribe", { threadId: t.id }); await d.call("threads.send", { threadId: t.id, text }); };
+await T.wait(.45); await spawn("Dusk contrast", "cloud", "Check the dusk theme contrast");
+await T.wait(.4); await spawn("Icon strokes", "star", "Audit the icon stroke widths");
+await T.wait(.4); await spawn("Night tokens", "moon", "Write the night color tokens", "approval-required");
+await T.wait(3.6);
+await T.stop(); setSlow(1); await page.screenshot({ path: "l4.jpg", type: "jpeg" }); d.close(); await b.close();
