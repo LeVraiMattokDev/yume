@@ -149,6 +149,8 @@ export interface AppState {
   panels: { tools: boolean; terminal: boolean };
   /** Tab of the tools panel (remembered). */
   tool: Tool;
+  /** History temporarily replaces the live diff for the thread on screen. */
+  gitHistoryThreadId: string | null;
   git: Record<string, GitStatus | undefined>;
   gitErrors: Record<string, string | undefined>;
   /** File shown in the diff viewer, per thread. `committed`: what the commits did to it, not what changed since. */
@@ -268,6 +270,7 @@ const initial: AppState = {
   reviewThreadId: null,
   panels: readPanels(),
   tool: readTool(),
+  gitHistoryThreadId: null,
   git: {},
   gitErrors: {},
   diffFile: {},
@@ -394,6 +397,10 @@ const subscriptions = new Map<string, Promise<RpcResult<"threads.subscribe">>>()
 
 export function set(patch: Partial<AppState> | ((s: AppState) => Partial<AppState>)) {
   state = { ...state, ...(typeof patch === "function" ? patch(state) : patch) };
+  // Leaving the Changes tool or its thread ends the visit, even if the user later returns.
+  if (state.gitHistoryThreadId && (state.gitHistoryThreadId !== state.activeThreadId || state.tool !== "git" || !state.panels.tools)) {
+    state.gitHistoryThreadId = null;
+  }
   for (const l of listeners) l();
 }
 
@@ -2048,7 +2055,8 @@ export function togglePanel(panel: keyof AppState["panels"], open?: boolean) {
 export function openTool(tool: Tool, toggle = true) {
   if (toggle && state.panels.tools && state.tool === tool) return togglePanel("tools", false);
   writeJson("yume.tool", tool);
-  set({ tool });
+  // An explicit Changes action always leads to the worktree, even on the selected tab.
+  set({ tool, gitHistoryThreadId: null });
   togglePanel("tools", true);
 }
 
@@ -2115,7 +2123,10 @@ export async function refreshGit(threadId: string) {
 }
 
 export function showDiff(threadId: string, path: string, committed: boolean) {
-  set((s) => ({ diffFile: { ...s.diffFile, [threadId]: { path, committed } } }));
+  set((s) => ({
+    diffFile: { ...s.diffFile, [threadId]: { path, committed } },
+    gitHistoryThreadId: s.gitHistoryThreadId === threadId ? null : s.gitHistoryThreadId,
+  }));
 }
 
 /* MCP */

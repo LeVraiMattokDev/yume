@@ -233,6 +233,46 @@ describe("Tools panel", () => {
     store.openTool("git");
     expect(store.getState()).toMatchObject({ tool: "git", panels: { tools: true } });
   });
+
+  it("goes back to live changes when the palette, branch or tab requests the open tool again", async () => {
+    const { store, connect } = await startFresh();
+    await connect();
+    store.set({ activeThreadId: "a" });
+    store.openTool("git", false);
+    for (const path of [null, "a.txt"]) {
+      if (path) store.showDiff("a", path, false);
+      store.set({ gitHistoryThreadId: "a" });
+      store.openTool("git", false);
+      expect(store.getState().panels.tools).toBe(true);
+      expect(store.getState().gitHistoryThreadId).toBeNull();
+      expect(store.getState().diffFile.a?.path).toBe(path ?? undefined);
+    }
+  });
+
+  it("keeps history on unrelated actions and leaves it for a live diff, a different thread or a closed tool", async () => {
+    const { store, connect } = await startFresh();
+    await connect();
+    store.set({ activeThreadId: "a" });
+    store.openTool("git", false);
+    store.set({ gitHistoryThreadId: "a" });
+    store.showDiff("b", "b.txt", false);
+    store.togglePanel("terminal");
+    expect(store.getState().gitHistoryThreadId).toBe("a");
+    store.showDiff("a", "a.txt", false);
+    expect(store.getState().gitHistoryThreadId).toBeNull();
+
+    store.set({ gitHistoryThreadId: "a" });
+    store.set({ activeThreadId: "b" });
+    store.set({ activeThreadId: "a" });
+    expect(store.getState().gitHistoryThreadId).toBeNull();
+    store.set({ gitHistoryThreadId: "a" });
+    store.openTool("files", false);
+    expect(store.getState().gitHistoryThreadId).toBeNull();
+    store.openTool("git", false);
+    store.set({ gitHistoryThreadId: "a" });
+    store.togglePanel("tools", false);
+    expect(store.getState().gitHistoryThreadId).toBeNull();
+  });
 });
 
 describe("Changes status", () => {

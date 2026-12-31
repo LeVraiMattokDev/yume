@@ -6,7 +6,7 @@ import { totalsOf } from "../lib/compare.ts";
 import { pickFiles, toggleFile } from "../lib/commit-pick.ts";
 import { openExternal } from "../lib/open-external.ts";
 import { useDraft } from "../lib/use-draft.ts";
-import { askToSolve, call, isConflict, refreshGit, reopenThread, useApp } from "../state/store.ts";
+import { askToSolve, call, isConflict, refreshGit, reopenThread, set, useApp } from "../state/store.ts";
 import { GitHistory } from "./GitHistory.tsx";
 import { ActionButton, GitReview, IconButton, ReadError } from "./GitReview.tsx";
 import { IconBranch, IconCheck, IconClock, IconRefresh } from "./icons.tsx";
@@ -35,10 +35,7 @@ export function GitPanel({ thread }: { thread: Thread }) {
   const [pending, setPending] = useState<Pending | null>(null);
   const [message, setMessage, forgetMessage] = useDraft(`commit:${thread.id}`, () => "");
   const [committing, setCommitting] = useState(false);
-  const [history, setHistory] = useState(false);
-  const selectedFile = useApp((s) => s.diffFile[thread.id]);
-  // A file opened from the conversation always leads to the current changes.
-  useEffect(() => setHistory(false), [selectedFile]);
+  const history = useApp((s) => s.gitHistoryThreadId === thread.id);
   /** Changed files the next commit leaves alone. */
   const [leftOut, setLeftOut] = useState<ReadonlySet<string>>(new Set());
   // Undefined until it is read, null when it cannot be.
@@ -147,7 +144,7 @@ export function GitPanel({ thread }: { thread: Thread }) {
       },
     });
 
-  if (history) return <GitHistory threadId={thread.id} onClose={() => setHistory(false)} />;
+  if (history) return <GitHistory threadId={thread.id} onClose={() => set({ gitHistoryThreadId: null })} />;
 
   return (
     <div ref={panel} tabIndex={-1} className="@container/git flex h-full min-h-0 flex-col outline-none" aria-label={t.tools.changes}>
@@ -181,7 +178,7 @@ export function GitPanel({ thread }: { thread: Thread }) {
             type="button" title={t.git.history} aria-label={t.git.history} data-open-history
             disabled={busy || pending !== null}
             className="yume-item flex h-7 shrink-0 items-center gap-1 rounded-chip px-1.5 text-xs text-ink-soft hover:bg-cloud-line disabled:opacity-40"
-            onClick={() => setHistory(true)}
+            onClick={() => set({ gitHistoryThreadId: thread.id })}
           >
             <IconClock width={16} height={16} />
             <span className="hidden @min-[29rem]/git:inline">{t.git.history}</span>
