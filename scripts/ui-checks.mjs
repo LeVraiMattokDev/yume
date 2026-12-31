@@ -1291,6 +1291,7 @@ async function terminalChecks(page) {
     set({ projects: getState().projects.map((p) => ({ ...p, setup: { ...p.setup, run: "echo hello" } })) });
     const send = WebSocket.prototype.send;
     window.terminalRequests = [];
+    window.terminalResizes = [];
     let firstList = true;
     WebSocket.prototype.send = function (data) {
       if (firstList && typeof data === "string" && data.includes('"terminal.list"')) {
@@ -1304,11 +1305,18 @@ async function terminalChecks(page) {
         window.terminalRequests.push(() => send.call(this, data));
         return;
       }
+      if (typeof data === "string" && data.includes('"terminal.resize"')) {
+        window.terminalResizes.push(() => send.call(this, data));
+        return;
+      }
       return send.call(this, data);
     };
     window.releaseShell = () => {
-      WebSocket.prototype.send = send;
       for (const start of window.terminalRequests) start();
+    };
+    window.releaseSize = () => {
+      WebSocket.prototype.send = send;
+      for (const resize of window.terminalResizes) resize();
     };
   });
   await page.keyboard.press("Control+Backquote");
@@ -1320,6 +1328,9 @@ async function terminalChecks(page) {
   await page.waitForTimeout(300);
   await page.evaluate(() => window.releaseShell());
   const run = page.locator('button[title="echo hello"]');
+  await page.waitForFunction(() => window.terminalResizes.length);
+  check(await run.isDisabled(), "terminal: enabled input before resizing the newly opened shell");
+  await page.evaluate(() => window.releaseSize());
   await page.locator('button[title="echo hello"]:enabled').waitFor();
   check(await page.evaluate(() => window.terminalRequests.length === 1), "terminal: opened the same shell twice");
   check(await page.locator(".xterm-screen").evaluate((screen) => screen.clientWidth <= screen.closest(".yume-term").clientWidth), "terminal: old width after resize");

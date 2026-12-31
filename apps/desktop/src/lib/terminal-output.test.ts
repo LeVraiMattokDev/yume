@@ -21,11 +21,75 @@ function open() {
       if (done) parsed = done;
     },
   };
-  const output = new TerminalOutput(screen, () => events.push("fit"));
+  const output = new TerminalOutput(screen, () => { events.push("fit"); });
   return { output, events, parsed: () => parsed() };
 }
 
 describe("terminal output", () => {
+  it("only enables typing when the viewport at the end of startup is ready", async () => {
+    let release!: () => void;
+    const screen = { cols: 80, rows: 16, resize() {}, write() {} };
+    const opening: boolean[] = [];
+    const output = new TerminalOutput(screen, (first) => {
+      opening.push(first);
+      return new Promise<void>((done) => { release = done; });
+    });
+    const start = output.restore({ backlog: "" });
+    expect(output.ready).toBe(false);
+    release();
+    output.resize();
+    await Promise.resolve();
+    expect(output.ready).toBe(false);
+    release();
+    await start;
+    expect(output.ready).toBe(true);
+    output.resize();
+    release();
+    expect(opening).toEqual([true, true, false]);
+  });
+
+  it("waits for the old prompt to finish parsing before acknowledging a local resize", async () => {
+    const { output, events, parsed } = open();
+    await output.restore({ backlog: "" });
+    output.write("prompt", { cols: 80, rows: 16 });
+    output.write("", { cols: 40, rows: 12 });
+    const confirmed = output.confirmSize({ cols: 40, rows: 12 }).then(() => events.push("ready"));
+    await Promise.resolve();
+    expect(events).toEqual(["80x16", "fit", "prompt"]);
+    parsed();
+    await confirmed;
+    expect(events.slice(-2)).toEqual(["40x12", "ready"]);
+  });
+
+  it("does not override a newer remote size if an earlier resize reply arrives late", async () => {
+    const { output, events } = open();
+    await output.restore({ backlog: "" });
+    output.write("", { cols: 60, rows: 17 });
+    output.write("", { cols: 38, rows: 9 });
+    await output.confirmSize({ cols: 60, rows: 17 });
+    expect(events.at(-1)).toBe("38x9");
+  });
+
+  it("can close during a pending resize without touching the old screen", async () => {
+    const { output, events, parsed } = open();
+    await output.restore({ backlog: "" });
+    output.write("prompt", { cols: 80, rows: 16 });
+    output.write("", { cols: 90, rows: 17 });
+    const confirmed = output.confirmSize({ cols: 90, rows: 17 });
+    output.dispose();
+    parsed();
+    await confirmed;
+    expect(events.at(-1)).toBe("prompt");
+  });
+
+  it("applies every confirmed local resize on daemons without a live grid", async () => {
+    const { output, events } = open();
+    await output.restore({ backlog: "" });
+    await output.confirmSize({ cols: 55, rows: 15 });
+    await output.confirmSize({ cols: 40, rows: 8 });
+    expect(events.slice(-2)).toEqual(["55x15", "40x8"]);
+  });
+
   it("uses the last explicit viewport without reflowing data still in the parser", async () => {
     const { output, events, parsed } = open();
     const phone = { cols: 30, rows: 8 };
@@ -73,7 +137,9 @@ describe("terminal output", () => {
     expect(output.ready).toBe(true);
     output.resize();
     output.write("third");
-    expect(events).toEqual(["120x20", "wide", "42x10", "phone", "80x16", "fit", "first", "second", "fit", "third"]);
+    expect(events.at(-1)).toBe("firstsecond");
+    parsed();
+    expect(events).toEqual(["120x20", "wide", "42x10", "phone", "80x16", "fit", "firstsecond", "fit", "third"]);
   });
 
   it("does not touch a closed terminal after a pending write", async () => {

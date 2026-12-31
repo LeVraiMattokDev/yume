@@ -513,6 +513,33 @@ describe("the terminal keyboard", () => {
 });
 
 describe("the terminal", () => {
+  it("keeps a prompt at its old width until a phone rotation reaches the shell", async () => {
+    const screen = new Terminal({ cols: 40, rows: 8, allowProposedApi: true });
+    const next = { cols: 20, rows: 6 };
+    let acknowledge!: () => void;
+    const resized = new Promise<void>((done) => { acknowledge = done; });
+    const fit = async () => {
+      await resized;
+      await output.confirmSize(next);
+    };
+    const output = new TerminalOutput(screen, fit);
+    try {
+      const start = output.restore({ backlog: "" });
+      output.write("left\x1b[30Gend\r\n", { cols: 40, rows: 8 });
+      expect(output.ready).toBe(false);
+      expect(screen.cols).toBe(40);
+      output.write("", next);
+      acknowledge();
+      await start;
+      expect(output.ready).toBe(true);
+      expect([screen.cols, screen.rows]).toEqual([20, 6]);
+      expect(screen.buffer.active.getLine(1)!.translateToString(true)).toBe(" ".repeat(9) + "end");
+    } finally {
+      output.dispose();
+      screen.dispose();
+    }
+  });
+
   it("draws the same result live and after reconnect when another viewer resizes before an ANSI erase", async () => {
     const make = () => new Terminal({ cols: 90, rows: 8, allowProposedApi: true });
     const text = (screen: Terminal) => Array.from({ length: screen.buffer.active.length }, (_, i) =>

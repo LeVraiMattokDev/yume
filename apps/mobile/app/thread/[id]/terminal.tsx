@@ -165,21 +165,27 @@ function Shell({ id }: { id: string }) {
     const schedule = () => {
       timer ??= setTimeout(draw, DRAW_MS);
     };
-    const output = new TerminalOutput(screen, () => {
-      const { cols, rows } = size.current;
-      if (!current() || !cols) return;
-      screen.resize(cols, rows);
-      setFollowing(null);
-      schedule();
-      if (!events.terminalId || (cols === requested.cols && rows === requested.rows)) return;
-      requested = size.current;
-      void call("terminal.resize", { terminalId: events.terminalId, cols, rows }).catch(() => {});
-    }, (grid) => {
+    const followGrid = (grid: TerminalSize) => {
       if (!current()) return;
       requested = grid;
       setFollowing(grid.cols === size.current.cols && grid.rows === size.current.rows ? null : grid);
       schedule();
-    });
+    };
+    const fit = async () => {
+      const { terminalId } = events;
+      const next = size.current;
+      if (!current() || !terminalId || !next.cols) return;
+      if (screen.cols === next.cols && screen.rows === next.rows) setFollowing(null);
+      if (requested.cols === next.cols && requested.rows === next.rows) return;
+      requested = next;
+      try {
+        await call("terminal.resize", { terminalId, ...next });
+        await output.confirmSize(next);
+      } catch {
+        if (requested === next) followGrid({ cols: screen.cols, rows: screen.rows });
+      }
+    };
+    const output = new TerminalOutput(screen, fit, followGrid);
     term.current = output;
     const parsed = screen.onWriteParsed(() => {
       if (output.ready) schedule();
@@ -208,6 +214,7 @@ function Shell({ id }: { id: string }) {
       if (session.windowsBuild) screen.options.windowsPty = { backend: "conpty", buildNumber: session.windowsBuild };
       await output.restore(session);
       if (!current() || events.terminalId !== session.terminalId) return;
+      schedule();
       const accepted = input.connect((data) => {
         if (!current() || events.terminalId !== session.terminalId) return Promise.reject(new Error(t.mobile.terminalChanged));
         return call("terminal.input", { terminalId: session.terminalId, data });

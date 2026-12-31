@@ -206,29 +206,43 @@ function ThreadTerminal({ thread, autoFocus }: { thread: Thread; autoFocus: bool
     const earlyExits = new Set<string>();
     let exited = false;
     let resizeTimer: ReturnType<typeof setTimeout> | undefined;
-    const dimensions = () => ({ cols: Math.max(term.cols, 10), rows: Math.max(term.rows, 4) });
-    let local = dimensions();
+    const dimensions = ({ cols, rows }: TerminalSize) => ({
+      cols: Math.min(1000, Math.max(cols, 10)), rows: Math.min(500, Math.max(rows, 4)),
+    });
+    let local = dimensions(term);
     let requested = local;
-    const output = new TerminalOutput(term, () => {
+    const followGrid = (size: TerminalSize) => {
+      requested = size;
+      setFollowing(size.cols === local.cols && size.rows === local.rows ? null : size);
+    };
+    const resize = async (size: TerminalSize) => {
+      if (!active.isCurrent() || active.closing || !active.id) return;
+      requested = size;
       try {
-        fit.fit();
+        await call("terminal.resize", { terminalId: active.id, ...size });
+        await output.confirmSize(size);
+      } catch {
+        if (active.isCurrent() && requested === size) followGrid(dimensions(term));
+      }
+    };
+    const output = new TerminalOutput(term, (opening) => {
+      let size: TerminalSize;
+      try {
+        // Keep parsing the old grid until the shell actually switches. An early
+        // fit makes the first prompt jump back and forth during an open.
+        const proposal = fit.proposeDimensions();
+        if (!proposal || !Number.isFinite(proposal.cols) || !Number.isFinite(proposal.rows)) return;
+        size = dimensions(proposal);
       } catch {
         return;
       }
-      const size = dimensions();
       local = size;
-      setFollowing(null);
+      if (term.cols === size.cols && term.rows === size.rows) setFollowing(null);
       clearTimeout(resizeTimer);
       if (requested.cols === size.cols && requested.rows === size.rows) return;
-      resizeTimer = setTimeout(() => {
-        if (!active.isCurrent() || active.closing || !active.id) return;
-        requested = size;
-        void call("terminal.resize", { terminalId: active.id, ...size }).catch(() => {});
-      }, 120);
-    }, (size) => {
-      requested = size;
-      setFollowing(size.cols === local.cols && size.rows === local.rows ? null : size);
-    });
+      if (opening) return resize(size);
+      resizeTimer = setTimeout(() => void resize(size), 120);
+    }, followGrid);
 
     const exit = () => {
       exited = true;
@@ -441,7 +455,8 @@ function ThreadTerminal({ thread, autoFocus }: { thread: Thread; autoFocus: bool
         id={panelId}
         role={tabs?.multiple ? "tabpanel" : undefined}
         aria-labelledby={tabs?.multiple && slot ? `${panelId}-${slot}` : undefined}
-        className="yume-term min-h-0 flex-1 px-3 pb-2"
+        aria-busy={pending === "opening"}
+        className={cx("yume-term min-h-0 flex-1 px-3 pb-2", pending === "opening" && "pointer-events-none opacity-0")}
         onKeyDownCapture={(e) => {
           const action = terminalShortcut(e.nativeEvent);
           const active = screen.current;
