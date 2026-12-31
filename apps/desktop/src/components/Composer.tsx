@@ -6,6 +6,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ClipboardEvent,
   type KeyboardEvent,
   type MouseEvent,
@@ -15,7 +16,8 @@ import { cx } from "@yume/ui";
 import { fold, MAX_MESSAGE, type DesignKind, type ExecutionMode, type FileEntry, type Thread } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
 import { ATTACH_FILES_EVENT } from "../lib/appshot.ts";
-import { insertMention, insertPrompt, insertRecipient, matchCommands, matchEntries, matchPrompts, mentionQuery, promptQuery, slashQuery, splitMention, type Mention } from "../lib/composer-input.ts";
+import { insertMention, insertPrompt, insertRecipient, matchCommands, matchPrompts, mentionQuery, promptQuery, slashQuery, splitMention, type Mention } from "../lib/composer-input.ts";
+import { completionKey, mentionFiles, mentionLookup } from "../lib/composer-input-files.ts";
 import { MAX_FILES } from "../lib/draft-files.ts";
 import { inOrder } from "../lib/baku.ts";
 import { canCompact } from "../lib/context.ts";
@@ -152,6 +154,7 @@ export const Composer = memo(function Composer({
   const phone = usePhone();
   const providers = useApp((s) => s.providers);
   const connection = useApp((s) => s.connection);
+  const computerId = useApp((s) => s.computerId);
   const connected = connection.state === "open";
   const noAgent = connected && noAgentReady(providers);
   const key = useApp(draftKeyOf);
@@ -358,47 +361,21 @@ export const Composer = memo(function Composer({
   const named = mention ? null : promptQuery(text, caret);
   const menuKey = mention ? `@${mention.start}` : named !== null ? `/${named}` : null;
   const { dir, partial } = splitMention(mention?.query ?? "");
-  const [listing, setListing] = useState<{ at: string; entries: FileEntry[] } | null>(null);
-  const listings = useRef(new Map<string, FileEntry[]>());
   const filesOf = threadId ?? target?.filesOf;
   const projectId = useApp((s) => (filesOf || isNoProject(s) ? undefined : (s.activeProjectId ?? undefined)));
-  const listingKey = mention ? `${filesOf ?? projectId}:${dir}` : null;
-
-  useEffect(() => {
-    if (!listingKey) return;
-    const cached = listings.current.get(listingKey);
-    if (cached) return setListing({ at: listingKey, entries: cached });
-    let live = true;
-    call("files.list", { threadId: filesOf, projectId, path: dir })
-      .then((res) => {
-        listings.current.set(listingKey, res.entries);
-        if (live) setListing({ at: listingKey, entries: res.entries });
-      })
-      .catch(() => live && setListing({ at: listingKey, entries: [] }));
-    return () => {
-      live = false;
-    };
-  }, [listingKey, filesOf, projectId, dir]);
-
-  // A name is also looked for further down. What the letters before it found stays until the answer.
-  const [found, setFound] = useState<{ query: string; entries: FileEntry[] } | null>(null);
+  const start = connected && !noAgent && !sending && menuKey !== dismissed ? mention?.start : undefined;
+  // Only share a directory listing while editing this mention on this connection. The same
+  // thread id can occur on another computer, and a reconnect can bring a different tree.
+  const root = useMemo(() => start === undefined ? null : { threadId: filesOf, projectId },
+    [start, filesOf, projectId, key, computerId, connection]);
+  const listing = useMemo(() => mentionLookup(root ? async () => (await call("files.list", { ...root, path: dir })).entries : null),
+    [root, dir]);
   const query = mention && partial ? mention.query : null;
-  useEffect(() => {
-    if (!query) return setFound(null);
-    let live = true;
-    const show = (entries: FileEntry[]) => live && setFound({ query, entries });
-    const timer = setTimeout(() => call("files.find", { threadId: filesOf, projectId, query }).then(show, () => show([])), FIND_MS);
-    return () => {
-      live = false;
-      clearTimeout(timer);
-    };
-  }, [query, filesOf, projectId]);
-
-  // Listings go stale once the agent works: read again on the next "@".
-  const mentioning = mention !== null;
-  useEffect(() => {
-    if (!mentioning) listings.current.clear();
-  }, [mentioning]);
+  const search = useMemo(() => mentionLookup(root && query ? () => call("files.find", { ...root, query }) : null, FIND_MS),
+    [root, query]);
+  const listed = useSyncExternalStore(listing.subscribe, listing.read);
+  const found = useSyncExternalStore(search.subscribe, search.read);
+  const matches = useMemo(() => mentionFiles(listed, found, partial), [listed, found, partial]);
 
   const picks = !target;
   const commands = useMemo(() => {
@@ -435,28 +412,31 @@ export const Composer = memo(function Composer({
     if (id === "new") focusField();
   }
 
-  function pickPrompt(prompt: string) {
-    const next = insertPrompt(text, caret, prompt);
-    nextCaret.current = next.caret;
-    // A prompt that starts with "/" does not open the menu again.
-    setDismissed(prompt);
-    setText(next.text);
+  function applyCompletion(next: { text: string; caret: number }) {
+    // A folder may introduce quotes before the caret. Never look up the new text at the
+    // previous offset, and move the caret even if the same filename was picked again.
+    setCaret(next.caret);
+    if (next.text === text) ref.current?.setSelectionRange(next.caret, next.caret);
+    else {
+      nextCaret.current = next.caret;
+      setText(next.text);
+    }
     focusField();
   }
 
+  function pickPrompt(prompt: string) {
+    // A prompt that starts with "/" does not open the menu again.
+    setDismissed(prompt);
+    applyCompletion(insertPrompt(text, caret, prompt));
+  }
+
   function pickBaku(name: string) {
-    const next = insertRecipient(text, caret, name);
-    nextCaret.current = next.caret;
-    setText(next.text);
-    focusField();
+    applyCompletion(insertRecipient(text, caret, name));
   }
 
   function pickEntry(entry: FileEntry) {
     if (!mention) return;
-    const next = insertMention(text, mention, caret, entry.path, entry.kind === "dir");
-    nextCaret.current = next.caret;
-    setText(next.text);
-    focusField();
+    applyCompletion(insertMention(text, mention, caret, entry.path, entry.kind === "dir"));
   }
 
   let menu: { label: string; items: MenuItem[]; note?: string } | null = null;
@@ -478,7 +458,7 @@ export const Composer = memo(function Composer({
       }));
       // Nothing local matches: the text goes to the agent as typed (its own commands).
       if (found.length || saved.length) menu = { label: t.composer.commands, items: [...found, ...saved] };
-    } else if (mention) {
+    } else if (mention && connected) {
       // Only at the very start, where a name says who the message is for.
       const called = mention.start === 0 && !mention.quoted ? inOrder(bakus ?? []).filter((b) => fold(b.name).startsWith(fold(mention.query))) : [];
       const callable = called.map((b, i) => ({
@@ -489,21 +469,15 @@ export const Composer = memo(function Composer({
         group: i === 0 ? t.baku.title : undefined,
         run: () => pickBaku(b.name),
       }));
-      const listed = listing?.at === listingKey ? listing.entries : null;
-      const here = matchEntries(
-        (listed ?? []).filter((e) => e.kind === "dir" || e.kind === "file"),
-        partial,
-      );
-      const below = matchEntries(found?.entries ?? [], partial).filter((e) => !here.some((h) => h.path === e.path));
-      const entries = [...here, ...below].map((e, i) => ({
-        id: e.path,
+      const entries = matches.entries.map((e, i) => ({
+        id: `file:${e.path}`,
         label: e.kind === "dir" ? `${e.name}/` : e.name,
         hint: e.path.slice(0, -e.name.length - 1) || undefined,
         icon: e.kind === "dir" ? <IconFolder width={15} height={15} /> : <IconFile width={15} height={15} />,
         group: callable.length && i === 0 ? t.composer.files : undefined,
         run: () => pickEntry(e),
       }));
-      const looking = listed === null || (query !== null && found?.query !== query && !entries.length);
+      const looking = matches.pending && !entries.length;
       menu = {
         label: t.composer.files,
         items: [...callable, ...entries],
@@ -525,7 +499,7 @@ export const Composer = memo(function Composer({
   const items = menu?.items ?? [];
   const activeIndex = Math.min(active, Math.max(0, items.length - 1));
 
-  useEffect(() => setActive(0), [menuKey, mention?.query]);
+  useEffect(() => setActive(0), [menuKey, mention?.query, root]);
 
   /* Files ----------------------------------------------------------------------------------- */
 
@@ -644,9 +618,10 @@ export const Composer = memo(function Composer({
         document.getElementById(optionId(next))?.scrollIntoView({ block: "nearest" });
         return;
       }
-      if (items.length && (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey))) {
+      const action = completionKey(e, items.length > 0, matches.pending);
+      if (action === "pick" || (action === "wait" && !touchOnly())) {
         e.preventDefault();
-        items[activeIndex]!.run();
+        if (action === "pick") items[activeIndex]!.run();
         return;
       }
     }
