@@ -41,8 +41,9 @@ async function save(name, png) {
 }
 
 /** `seen`: last version this browser ran; older than the app shows the "What's new" popup. */
-async function open(theme = "day", seen = "999.0.0") {
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, locale: "en-US" });
+async function open(theme = "day", seen = "999.0.0", phone = false) {
+  const viewport = phone ? { width: 390, height: 844 } : { width: 1440, height: 900 };
+  const context = await browser.newContext({ viewport, hasTouch: phone, isMobile: phone, deviceScaleFactor: 2, locale: "en-US" });
   await context.addInitScript(
     ([t, v]) => {
       if (window !== top) return;
@@ -56,6 +57,7 @@ async function open(theme = "day", seen = "999.0.0") {
   await page.goto(url);
   await page.getByRole("navigation", { name: "Threads" }).waitFor();
   await skyPainted(page);
+  if (phone) return page;
   // From home, where the request of the thread it opened on shows in the corner as well.
   await page.keyboard.press("Control+n");
   await page.getByRole("region", { name: "Requests waiting for your answer" }).waitFor();
@@ -131,18 +133,87 @@ const thread = (page, title) => page.getByRole("navigation").getByRole("button",
   await page.locator("table").last().waitFor();
   await shot(page, "02-thread-git", { settle: 900 });
 
-  // 3. Built-in terminal in the worktree
+  // 3. Two built-in terminals in the worktree
   await page.keyboard.press("Control+Shift+G");
   await page.keyboard.press("Control+Backquote");
-  await page.locator(".xterm").waitFor();
-  await page.waitForTimeout(900);
+  const shell = async (slot) => {
+    await page.locator(`[data-terminal-slot="${slot}"][aria-selected="true"]:enabled`).waitFor();
+    await page.locator("[data-terminal-add]:enabled").waitFor();
+    await page.locator(".xterm-helper-textarea").focus();
+  };
+  await shell(1);
+  await page.locator("[data-terminal-add]").click();
+  await shell(2);
   await page.keyboard.type("git status --short\r");
   await page.waitForTimeout(500);
   await page.keyboard.type("git log --oneline --no-decorate -3\r");
   await shot(page, "03-terminal", { settle: 1200 });
   // Windows does not let the folder of a running shell move, which picture 52 needs.
   await page.keyboard.type("exit\r");
+  await page.locator('[data-terminal-slot="1"]').click();
+  await shell(1);
+  await page.keyboard.type("exit\r");
   await page.waitForTimeout(500);
+  await page.context().close();
+}
+
+// The same review at two sizes, then navigation and drafts without sending a message.
+{
+  const page = await open();
+  await thread(page, "xterm.js terminal panel");
+  await page.locator("[data-group-projects]").click();
+  await page.locator("main [data-git-branch]").click();
+  await page.getByRole("listbox", { name: "Changed files" }).getByRole("option", { name: /terminal-theme\.ts/ }).click();
+  await page.locator('.git-review tr[data-kind="add"]').filter({ hasText: "cursor:" }).getByRole("button").click();
+  const comment = page.locator("[data-review-note] textarea");
+  await comment.fill("Check the cursor contrast against the night background.");
+  await shot(page, "62-review-note");
+  await comment.press("Control+Enter");
+  await page.locator("[data-review-note]").waitFor({ state: "hidden" });
+  await page.keyboard.press("Control+b");
+  await page.setViewportSize({ width: 900, height: 600 });
+  await page.locator("[data-compact-sidebar]").waitFor();
+  await shot(page, "61-compact-review", { settle: 850 });
+  await page.context().close();
+}
+
+{
+  const page = await open("dusk");
+  await thread(page, "xterm.js terminal panel");
+  await page.locator("[data-group-projects]").click();
+  const message = page.locator("main [data-composer]");
+  await message.fill("Keep the terminal open when I switch threads.");
+  await message.press("Control+s");
+  await message.fill("Add a keyboard shortcut to restart a shell.");
+  await message.press("Control+s");
+  await message.fill("Check the cursor contrast at dusk.");
+  await page.locator("main [data-stash]").click();
+  await page.getByRole("option").filter({ hasText: "Keep the terminal open" }).waitFor();
+  await shot(page, "64-draft-stash");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Control+p");
+  const search = page.getByRole("dialog").getByRole("combobox");
+  await search.fill("terminal:7");
+  await page.getByRole("option").filter({ hasText: "terminal-theme.ts:7" }).first().waitFor();
+  await shot(page, "63-quick-open");
+  await page.context().close();
+}
+
+// The web interface at phone width. Use the actual touch layout and its own Back control.
+{
+  const page = await open("day", "999.0.0", true);
+  const threads = page.getByRole("navigation", { name: "Threads" });
+  const conversation = (title) => threads.getByRole("button", { name: title }).first();
+  await conversation(/^Emit git\.changed/).waitFor();
+  await page.locator("[data-group-projects]").tap();
+  await shot(page, "43-phone-threads");
+  await conversation(/^xterm\.js terminal panel/).tap();
+  await page.locator("main [data-message]").first().waitFor();
+  await shot(page, "44-phone-thread");
+  await page.getByRole("button", { name: "Back", exact: true }).first().tap();
+  await conversation(/^Emit git\.changed/).tap();
+  await page.locator("main [data-approval-pending]").first().waitFor();
+  await shot(page, "45-phone-approval");
   await page.context().close();
 }
 
