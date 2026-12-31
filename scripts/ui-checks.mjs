@@ -1560,6 +1560,22 @@ async function historyChecks(page) {
   await page.keyboard.press("Escape");
   await history.waitFor({ state: "hidden" });
   check((await live.getAttribute("data-radio")) === previous, "history: the old diff replaced the working file");
+  for (const via of ["branch", "palette", "shortcut"]) {
+    await page.locator("[data-open-history]").click();
+    await commits.first().click();
+    await history.locator(".git-review .yume-diff").waitFor();
+    if (via === "branch") await page.locator("[data-git-branch]").click();
+    if (via === "shortcut") await page.keyboard.press("Control+Shift+g");
+    if (via === "palette") {
+      await page.keyboard.press("Control+k");
+      const box = page.getByRole("dialog").getByRole("combobox");
+      await box.fill("> git");
+      await box.press("Enter");
+      await box.waitFor({ state: "hidden" });
+    }
+    await history.waitFor({ state: "hidden" });
+    check((await live.getAttribute("data-radio")) === previous, `history: opening Changes via ${via} missed the working file`);
+  }
 }
 
 async function commitChecks(page) {
@@ -1593,6 +1609,12 @@ async function commitChecks(page) {
   check(await page.locator("main").isVisible(), "review: conversation did not return");
   check((await checked()) === 1, "review: lost partial selection");
   check((await form.locator("input:not([type=checkbox])").inputValue()) === "Keep one file", "review: lost commit draft");
+  await page.keyboard.press("Control+Shift+e");
+  await form.waitFor({ state: "detached" });
+  await page.keyboard.press("Control+Shift+g");
+  await page.locator("[aria-pressed]", { hasText: "Commit" }).click();
+  check((await checked()) === 1 && await all.evaluate((box) => box.indeterminate), "commit: visiting Files checked excluded paths");
+  check((await form.locator("input:not([type=checkbox])").inputValue()) === "Keep one file", "commit: visiting Files lost the message");
   if (process.env.YUME_CHECK_SHOT) await page.screenshot({ path: process.env.YUME_CHECK_SHOT });
   await commit.click();
   await form.waitFor({ state: "detached" });

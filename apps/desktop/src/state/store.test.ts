@@ -234,6 +234,18 @@ describe("Tools panel", () => {
     expect(store.getState()).toMatchObject({ tool: "git", panels: { tools: true } });
   });
 
+  it("lets the Changes shortcut leave history before it toggles the panel", async () => {
+    const { store, connect } = await startFresh();
+    await connect();
+    store.set({ activeThreadId: "a" });
+    store.openTool("git");
+    store.set({ gitHistoryThreadId: "a" });
+    store.openTool("git");
+    expect(store.getState()).toMatchObject({ gitHistoryThreadId: null, panels: { tools: true } });
+    store.openTool("git");
+    expect(store.getState().panels.tools).toBe(false);
+  });
+
   it("goes back to live changes when the palette, branch or tab requests the open tool again", async () => {
     const { store, connect } = await startFresh();
     await connect();

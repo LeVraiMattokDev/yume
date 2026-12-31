@@ -2049,11 +2049,12 @@ export function togglePanel(panel: keyof AppState["panels"], open?: boolean) {
 }
 
 /**
- * Shows a tool in the tools panel; the tool already in front closes the panel (shortcut and
- * toolbar buttons toggle, the tab bar only switches: `toggle` false).
+ * A shortcut closes a tool already in front. Changes first leaves the
+ * history view. Tab clicks only switch tools.
  */
 export function openTool(tool: Tool, toggle = true) {
-  if (toggle && state.panels.tools && state.tool === tool) return togglePanel("tools", false);
+  const inHistory = tool === "git" && state.gitHistoryThreadId !== null;
+  if (toggle && state.panels.tools && state.tool === tool && !inHistory) return togglePanel("tools", false);
   writeJson("yume.tool", tool);
   // An explicit Changes action always leads to the worktree, even on the selected tab.
   set({ tool, gitHistoryThreadId: null });
