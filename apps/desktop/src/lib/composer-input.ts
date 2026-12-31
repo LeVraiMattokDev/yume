@@ -18,17 +18,39 @@ export interface Mention {
   start: number;
   /** Text after the "@" up to the caret: "src/comp". */
   query: string;
+  /** Inside a quoted path, where spaces and other "@" signs belong to the name. */
+  quoted?: true;
 }
 
-/** The "@path" being typed at the caret: "@" at the start or after a space, no space since. */
+/** The next unescaped closing quote on this line. */
+function closingQuote(text: string, from: number): number {
+  for (let i = from; i < text.length && text[i] !== "\n"; i++) {
+    if (text[i] === '"') return i;
+    if (text[i] === "\\" && (text[i + 1] === '"' || text[i + 1] === "\\")) i++;
+  }
+  return -1;
+}
+
+/** A mention starts at a word boundary. Later "@" signs can be part of the path. */
 export function mentionQuery(text: string, caret: number): Mention | null {
   const before = text.slice(0, caret);
-  const at = before.lastIndexOf("@");
-  if (at === -1) return null;
-  if (at > 0 && !/\s/.test(before[at - 1]!)) return null;
-  const query = before.slice(at + 1);
-  if (/\s/.test(query)) return null;
-  return { start: at, query };
+  const marker = /(?:^|\s)@/g;
+  marker.lastIndex = Math.max(0, before.lastIndexOf("\n"));
+  while (marker.exec(before)) {
+    const start = marker.lastIndex - 1;
+    if (before[start + 1] !== '"') {
+      const query = before.slice(start + 1);
+      if (!/\s/.test(query)) return { start, query };
+      continue;
+    }
+    const end = closingQuote(before, start + 2);
+    if (end < 0) {
+      const query = before.slice(start + 2).replace(/\\(["\\])/g, "$1");
+      return { start, query, quoted: true };
+    }
+    marker.lastIndex = end + 1;
+  }
+  return null;
 }
 
 /** Folder to list and the name typed in it: "src/comp" gives "src" and "comp". */
@@ -53,11 +75,14 @@ export function matchEntries<T extends { name: string }>(entries: T[], partial: 
  * ("@src/") so the next level can be picked; a file ends it with a space.
  */
 export function insertMention(text: string, mention: Mention, caret: number, path: string, dir: boolean): { text: string; caret: number } {
-  const quoted = /\s/.test(path) ? `"${path}"` : path;
-  const insert = `@${quoted}${dir ? "/" : " "}`;
-  const after = text.slice(caret).replace(/^\S*/, "");
+  const quoted = mention.quoted || /[\s"\\]/.test(path);
+  const name = path + (dir ? "/" : "");
+  const insert = "@" + (quoted ? JSON.stringify(name) : name) + (dir ? "" : " ");
+  const end = mention.quoted ? closingQuote(text, mention.start + 2) : -1;
+  const after = end < 0 ? text.slice(caret).replace(/^\S*/, "") : text.slice(end + 1);
   const next = text.slice(0, mention.start) + insert + (dir ? after : after.replace(/^ /, ""));
-  return { text: next, caret: mention.start + insert.length };
+  // Keep the closing quote after the caret so typing a filename cannot consume the next words.
+  return { text: next, caret: mention.start + insert.length - (dir && quoted ? 1 : 0) };
 }
 
 /**

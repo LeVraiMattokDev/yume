@@ -107,6 +107,52 @@ describe("file mentions", () => {
     expect(insertMention("see @src/a now", { start: 4, query: "src/a" }, 10, "src/app.ts", false)).toEqual({ text: "see @src/app.ts now", caret: 16 });
     expect(insertMention("@my", { start: 0, query: "my" }, 3, "my file.md", false).text).toBe('@"my file.md" ');
   });
+
+  it("keeps the caret inside a quoted folder while completing a file in the middle of a sentence", () => {
+    const text = "see @my and @later";
+    const folder = insertMention(text, mentionQuery(text, 7)!, 7, "my folder", true);
+    expect(folder).toEqual({ text: 'see @"my folder/" and @later', caret: 'see @"my folder/'.length });
+    const typed = folder.text.slice(0, folder.caret) + "some fi" + folder.text.slice(folder.caret);
+    const caret = folder.caret + "some fi".length;
+    const mention = mentionQuery(typed, caret)!;
+    expect(splitMention(mention.query)).toEqual({ dir: "my folder", partial: "some fi" });
+    const file = insertMention(typed, mention, caret, "my folder/some file.ts", false);
+    expect(file).toEqual({ text: 'see @"my folder/some file.ts" and @later', caret: 'see @"my folder/some file.ts" '.length });
+    expect(mentionQuery(file.text, file.caret)).toBeNull();
+    expect(mentionQuery(file.text, file.text.length)?.query).toBe("later");
+  });
+
+  it("replaces the full quoted name, even with its suffix after the caret", () => {
+    const text = 'read @"my folder/old file.md" next';
+    const caret = text.indexOf("old") + 1;
+    const folder = insertMention(text, mentionQuery(text, caret)!, caret, "my folder/other folder", true);
+    expect(folder.text).toBe('read @"my folder/other folder/" next');
+    const mention = mentionQuery(folder.text, folder.caret)!;
+    expect(mention.query).toBe("my folder/other folder/");
+    expect(insertMention(folder.text, mention, folder.caret, mention.query + "file", false).text)
+      .toBe('read @"my folder/other folder/file" next');
+  });
+
+  it("reads at signs in package scopes, filenames and quoted names", () => {
+    for (const query of ["@scope/pkg", "src/@team/repo@v2/read", "nested/mail@host"]) {
+      expect(mentionQuery("see @" + query, 5 + query.length)).toEqual({ start: 4, query });
+    }
+    const text = 'see @"old @name" and @"src @scope/pa';
+    expect(mentionQuery(text, text.length)).toMatchObject({ start: text.indexOf('@"src'), query: "src @scope/pa" });
+    expect(mentionQuery('@"done @name"', 13)).toBeNull();
+    expect(mentionQuery('@"unfinished\nnew line', 21)).toBeNull();
+  });
+
+  it("escapes quotes in names without ending the active folder", () => {
+    const path = 'say "hi" @team';
+    const folder = insertMention("@say", { start: 0, query: "say" }, 4, path, true);
+    expect(folder.text).toBe('@"say \\"hi\\" @team/"');
+    const mention = mentionQuery(folder.text, folder.caret)!;
+    expect(mention.query).toBe(path + "/");
+    const file = insertMention(folder.text, mention, folder.caret, path + '/a"b', false);
+    expect(file.text).toBe('@"say \\"hi\\" @team/a\\"b" ');
+    expect(mentionQuery(file.text, file.caret)).toBeNull();
+  });
 });
 
 describe("a message for a Baku", () => {
