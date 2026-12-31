@@ -13,8 +13,8 @@ import { copyText, readClipboardText } from "../lib/clipboard.ts";
 import { openExternal } from "../lib/open-external.ts";
 import { addressesAt } from "../lib/terminal-links.ts";
 import { TerminalOutput } from "../lib/terminal-output.ts";
-import { expectedSession, listTerminals, openParams } from "../lib/terminal-sessions.ts";
-import { afterTerminalStop, rememberTerminal, terminalTabs, withTerminal } from "../lib/terminal-tabs.ts";
+import { expectedSession, listTerminals, openParams, type TerminalTarget } from "../lib/terminal-sessions.ts";
+import { afterTerminalStop, rememberTerminal, resumeTerminal, selectTerminal, terminalTabs, withTerminal } from "../lib/terminal-tabs.ts";
 import { menuPoint, openContextMenu } from "./ContextMenu.tsx";
 import { isMac, isWindows, kbd } from "../lib/kbd.ts";
 import { IconClipboard, IconClose, IconCopy, IconPlay, IconRefresh, IconRestart, IconSelectAll, IconTerminal } from "./icons.tsx";
@@ -54,7 +54,7 @@ interface Tabs {
   multiple: boolean;
   live: TerminalSummary[];
   /** Null only when the last tab was deliberately closed. */
-  slot: number | null;
+  selected: TerminalTarget | null;
 }
 
 interface Screen {
@@ -81,7 +81,7 @@ function ThreadTerminal({ thread, autoFocus }: { thread: Thread; autoFocus: bool
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<"opening" | "stopping" | null>("opening");
   const busy = pending !== null;
-  const [generation, setGeneration] = useState(0);
+  const resume = useRef<TerminalTarget | null>(null);
   const [discovery, setDiscovery] = useState(0);
   /** Whether the next shell takes the focus: the user asked for it, or the one it replaces had it. */
   const takeFocus = useRef(autoFocus);
@@ -89,7 +89,8 @@ function ThreadTerminal({ thread, autoFocus }: { thread: Thread; autoFocus: bool
   const connection = useApp((s) => s.connection);
   const [tabs, setTabs] = useState<Tabs | null>(null);
   const attached = tabs?.connection;
-  const slot = tabs?.slot;
+  const target = tabs?.selected;
+  const slot = target?.slot;
   const online = connection.state === "open" && connection === attached;
   const retry = !!error && !info;
 
@@ -114,9 +115,13 @@ function ThreadTerminal({ thread, autoFocus }: { thread: Thread; autoFocus: bool
         const live = await listTerminals(() => call("terminal.list", { threadId }, 5000), exited, getT().terminal.changed);
         if (!current()) return;
         listed = true;
-        setTabs({ connection, ...terminalTabs(getState().target, threadId, live) });
+        const { slot, multiple } = terminalTabs(getState().target, threadId, live);
+        const selected = resume.current ? resumeTerminal(live, resume.current) : selectTerminal(live ?? [], slot);
+        if (!selected) throw new Error(getT().terminal.changed);
+        setTabs({ connection, live: live ?? [], multiple, selected });
       } catch (err) {
         if (!current()) return;
+        setTabs(null);
         setInfo(null);
         setError(err instanceof Error ? err.message : String(err));
         setPending(null);
@@ -131,11 +136,10 @@ function ThreadTerminal({ thread, autoFocus }: { thread: Thread; autoFocus: bool
   // Only the selected tab owns an xterm. The daemon holds the scrollback of all the others.
   useLayoutEffect(() => {
     const el = host.current;
-    if (!el || !tabs || !attached || attached !== getState().connection || slot === undefined) return;
-    rememberTerminal(getState().target, thread.id, slot);
-    if (slot === null) return togglePanel("terminal", false);
-    // Capture the identity on selection. A late exit must not turn a reattach into a new shell.
-    const target = { slot, terminalId: tabs.live.find((item) => item.slot === slot)?.terminalId ?? null };
+    if (!el || !tabs || !attached || attached !== getState().connection) return;
+    rememberTerminal(getState().target, thread.id, slot ?? null);
+    if (!target) return togglePanel("terminal", false);
+    resume.current = target;
     setPending("opening");
     setError(null);
     setInfo(null);
@@ -225,10 +229,11 @@ function ThreadTerminal({ thread, autoFocus }: { thread: Thread; autoFocus: bool
         const session = await call("terminal.open", openParams(thread.id, target, !tabs.multiple, requested));
         if (!active.isCurrent()) return;
         if (!expectedSession(session, thread.id, target)) throw new Error(getT().terminal.changed);
+        resume.current = { slot: target.slot, terminalId: session.terminalId };
         if (earlyExits.has(session.terminalId)) exit();
         else {
           active.id = session.terminalId;
-          setTabs((s) => s && s.connection === attached && s.slot === slot ? { ...s, live: withTerminal(s.live, session) } : s);
+          setTabs((s) => s && s.connection === attached && s.selected === target ? { ...s, live: withTerminal(s.live, session) } : s);
         }
         // Else the lines that come back in view when the terminal grows are lost under the screen that Windows draws again.
         if (session.windowsBuild) term.options.windowsPty = { backend: "conpty", buildNumber: session.windowsBuild };
@@ -262,7 +267,7 @@ function ThreadTerminal({ thread, autoFocus }: { thread: Thread; autoFocus: bool
         if (data === "\r") {
           active.closing = true;
           takeFocus.current = true;
-          setGeneration((g) => g + 1);
+          setTabs((s) => s && s.selected === target ? { ...s, selected: { slot: target.slot, terminalId: null } } : s);
         }
         return;
       }
@@ -290,7 +295,7 @@ function ThreadTerminal({ thread, autoFocus }: { thread: Thread; autoFocus: bool
       output.dispose();
       term.dispose();
     };
-  }, [thread.id, attached, slot, generation]);
+  }, [thread.id, attached, target]);
 
   useEffect(() => {
     // App sets data-theme in an effect: wait for the next frame to read the new colors.
@@ -307,7 +312,8 @@ function ThreadTerminal({ thread, autoFocus }: { thread: Thread; autoFocus: bool
       return;
     }
     takeFocus.current = focusShell;
-    setTabs((s) => s && { ...s, slot: next });
+    const selected = selectTerminal(tabs?.live ?? [], next);
+    setTabs((s) => s && { ...s, selected });
   }
 
   async function stop(restart: boolean) {
@@ -327,13 +333,15 @@ function ThreadTerminal({ thread, autoFocus }: { thread: Thread; autoFocus: bool
     }
     if (!active.isCurrent()) return;
     takeFocus.current = true;
-    if (restart) {
-      setTabs((s) => s && { ...s, live: s.live.filter((item) => item.slot !== slot) });
-      setGeneration((g) => g + 1);
-    } else setTabs((s) => s && { ...s, ...afterTerminalStop(s.live, slot) });
+    setTabs((s) => {
+      if (!s || s.selected !== target) return s;
+      const { live, slot: next } = afterTerminalStop(s.live, slot);
+      return { ...s, live, selected: restart ? { slot, terminalId: null } : next ? selectTerminal(live, next) : null };
+    });
   }
 
   function rediscover() {
+    resume.current = null;
     takeFocus.current = true;
     setPending("opening");
     setError(null);

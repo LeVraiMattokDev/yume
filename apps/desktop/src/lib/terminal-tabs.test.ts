@@ -1,11 +1,24 @@
 import { describe, expect, it } from "vitest";
 import { MAX_TERMINAL_SLOTS, type TerminalSession } from "@yume/protocol";
-import { afterTerminalStop, freeTerminalSlot, rememberTerminal, terminalSlots, terminalTabs, withTerminal } from "./terminal-tabs.ts";
+import { afterTerminalStop, freeTerminalSlot, rememberTerminal, resumeTerminal, selectTerminal, terminalSlots, terminalTabs, withTerminal } from "./terminal-tabs.ts";
 
 const shell = (slot: number, terminalId = `term_${slot}`) => ({ slot, terminalId, shell: "/bin/sh" });
 const session: TerminalSession = { ...shell(1), threadId: "thr_1", cwd: "/p", backend: "pty", backlog: "old output" };
 
 describe("terminal tabs", () => {
+  it("only resumes the exact shell selected before a disconnect", () => {
+    const live = [shell(1), shell(2)];
+    const previous = selectTerminal(live, 2);
+    expect(resumeTerminal(live, previous)).toEqual(shell(2));
+    live.pop();
+    expect(resumeTerminal(live, previous)).toBeNull();
+    expect(resumeTerminal([shell(2, "replacement")], previous)).toBeNull();
+    expect(resumeTerminal([shell(1, "term_2")], previous)).toBeNull();
+    expect(resumeTerminal([], previous)).toBeNull();
+    expect(resumeTerminal(null, selectTerminal(live, 1))).toBeNull();
+    expect(resumeTerminal([shell(3)], selectTerminal(live, 3))).toBeNull();
+  });
+
   it("only offers extra slots when the daemon can list live shells", () => {
     const target = { url: "ws://localhost", token: "local" };
     rememberTerminal(target, "thr_1", 3);

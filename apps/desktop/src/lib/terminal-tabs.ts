@@ -1,5 +1,6 @@
 import { MAX_TERMINAL_SLOTS, type TerminalSession, type TerminalSummary } from "@yume/protocol";
 import type { ConnectionTarget } from "./daemon-client.ts";
+import { terminalTarget, type TerminalTarget } from "./terminal-sessions.ts";
 
 /** Reopening a panel on this computer should return to the same shell, if it still exists. */
 const selected = new WeakMap<ConnectionTarget, Map<string, number>>();
@@ -23,6 +24,16 @@ export function terminalTabs(target: ConnectionTarget | null, threadId: string, 
   const preferred = target && selected.get(target)?.get(threadId);
   const slot = live.find((item) => item.slot === preferred)?.slot ?? live[0]?.slot ?? 1;
   return { live, slot, multiple: list !== null };
+}
+
+/** Pin the id at selection time, even if an exit arrives before the next render. */
+export function selectTerminal(live: TerminalSummary[], slot: number): TerminalTarget {
+  return { slot, terminalId: live.find((item) => item.slot === slot)?.terminalId ?? null };
+}
+
+/** Automatic reconnection needs proof of the previous shell. An old daemon requires an explicit refresh. */
+export function resumeTerminal(list: TerminalSummary[] | null, previous: TerminalTarget) {
+  return list && terminalTarget(list, previous);
 }
 
 /** Keep an exited shell on screen for Enter to restart it, without reviving it on a tab switch. */

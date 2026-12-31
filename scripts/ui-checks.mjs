@@ -1146,6 +1146,47 @@ async function terminalChecks(page) {
   await ready(2);
   await sent(2);
   check(!/tab-check-[134]/.test(await page.locator(".xterm-rows").textContent()), "terminal: another tab leaked into the scrollback");
+  const firstScreen = await input.elementHandle();
+  await page.evaluate(async () => {
+    const { getState, set } = await import("/src/state/store.ts");
+    set({ connection: { ...getState().connection } });
+  });
+  await firstScreen.waitForElementState("hidden");
+  await ready(2);
+  await sent(2);
+  check(!/tab-check-[134]/.test(await page.locator(".xterm-rows").textContent()), "terminal: reconnected to another tab");
+  // A phone can replace the selected shell, close it, or stop all the shells during a disconnect.
+  for (const slots of [[2], [1], []]) {
+    await input.focus();
+    await page.evaluate(async (slots) => {
+      const { getState, set } = await import("/src/state/store.ts");
+      const send = WebSocket.prototype.send;
+      window.shellChanges = [];
+      window.undoTerminalFault = () => { WebSocket.prototype.send = send; };
+      WebSocket.prototype.send = function (data) {
+        const { method, id } = typeof data === "string" ? JSON.parse(data) : {};
+        let reply;
+        if (method === "terminal.list") {
+          reply = { ok: true, result: slots.map((slot) => ({ slot, terminalId: "other-" + slot, shell: "/bin/sh" })) };
+        } else if (method === "terminal.open" || method === "terminal.resize" || method === "terminal.input") {
+          window.shellChanges.push(method);
+          reply = { ok: false, error: { code: "conflict", message: "Wrong shell" } };
+        } else return send.call(this, data);
+        queueMicrotask(() => this.dispatchEvent(new MessageEvent("message", {
+          data: JSON.stringify({ t: "res", id, ...reply }),
+        })));
+      };
+      set({ connection: { ...getState().connection } });
+    }, slots);
+    const refresh = page.locator("[data-terminal-refresh]:enabled");
+    await refresh.waitFor();
+    check(await page.evaluate(() => window.shellChanges.length === 0), "terminal: tried another shell after reconnect with slots " + slots);
+    check(!await input.count(), "terminal: still accepting input after the shell changed");
+    await page.evaluate(() => window.undoTerminalFault());
+    await refresh.click();
+    await ready(2);
+    await sent(2);
+  }
   await page.keyboard.press("Control+Shift+E");
   await page.waitForTimeout(300);
   check(await page.locator("[data-terminal-panel] header").evaluate((e) => e.scrollWidth === e.clientWidth), "terminal: tab strip overflowed");
