@@ -1132,6 +1132,69 @@ async function phoneChecks(locale) {
   await context.close();
 }
 
+/** The same computer can have two windows, each with its own view of the same draft. */
+async function otherWindowDraftChecks(page) {
+  const threadId = await page.evaluate(async () => {
+    const store = await import("/src/state/store.ts");
+    const { call, getState } = store;
+    if (!getState().providers.some((p) => p.id === "mock")) throw new Error("Missing demo service");
+    const thread = await call("threads.create", { providerId: "mock", mode: "approval-required", model: "cloud", title: "Test separate drafts" });
+    await store.selectThread(thread.id);
+    return thread.id;
+  });
+  const peer = await page.context().newPage();
+  const select = async (viewer) => {
+    await viewer.getByRole("navigation").getByRole("button", { name: RUNNING_THREAD }).first().waitFor();
+    await viewer.evaluate(async (id) => {
+      const store = await import("/src/state/store.ts");
+      await store.selectThread(id);
+    }, threadId);
+    return viewer.locator("main [data-composer]");
+  };
+  try {
+    await peer.goto(url);
+    const second = await select(peer);
+    await page.evaluate(async () => {
+      const store = await import("/src/state/store.ts");
+      const send = WebSocket.prototype.send;
+      window.heldSend = { store };
+      WebSocket.prototype.send = function (data) {
+        const { method, id } = typeof data === "string" ? JSON.parse(data) : {};
+        if (method === "threads.send") {
+          WebSocket.prototype.send = send;
+          const receive = this.onmessage;
+          this.onmessage = (event) => {
+            const frame = JSON.parse(event.data);
+            if (frame.t !== "res" || frame.id !== id || !frame.ok) return receive.call(this, event);
+            this.onmessage = receive;
+            window.heldSend.release = () => receive.call(this, event);
+          };
+        }
+        return send.call(this, data);
+      };
+    });
+    const first = page.locator("main [data-composer]");
+    await first.fill("The first window submitted this");
+    await first.press("Enter");
+    await page.waitForFunction(() => window.heldSend.release);
+    await second.fill("A new draft from the other window");
+    await peer.evaluate(async () => (await import("/src/state/store.ts")).flushDrafts());
+    await peer.close();
+    await page.evaluate(() => window.heldSend.release());
+    await page.waitForFunction((id) => !window.heldSend.store.getState().sending[id], threadId);
+    check((await first.inputValue()) === "", "drafts: accepted local send left its own text behind");
+    await page.reload();
+    const reloaded = await select(page);
+    check((await reloaded.inputValue()) === "A new draft from the other window", "drafts: late send acknowledgement erased the other window's draft");
+  } finally {
+    if (!peer.isClosed()) await peer.close();
+    await page.evaluate(async (threadId) => {
+      const { call } = await import("/src/state/store.ts");
+      await call("threads.delete", { threadId });
+    }, threadId);
+  }
+}
+
 /** Another client finishes a turn while this client waits for the file preview. */
 async function rewindRaceChecks(page, locale) {
   const peer = await open(locale);
@@ -1873,6 +1936,7 @@ for (const locale of locales) {
   await terminalChecks(page);
   await context.close();
   const interrupted = await open(locales[0]);
+  await otherWindowDraftChecks(interrupted.page);
   await rewindRaceChecks(interrupted.page, locales[0]);
   await lostReplyChecks(interrupted.page);
   await interrupted.context.close();

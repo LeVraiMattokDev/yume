@@ -53,6 +53,7 @@ import { isPhone } from "../lib/phone.ts";
 import { DaemonClient, TransportError, type ConnectionStatus, type ConnectionTarget } from "../lib/daemon-client.ts";
 import { attentionFor, notifyAttention } from "../lib/notify.ts";
 import { getUpdateState } from "../lib/updater.ts";
+import { DraftCache } from "./draft-cache.ts";
 import { computerIdFor, isErrand, migrateComputerStorage, readStoredDraft, remainingText, sameSubmission, storedDraft, type PendingSend, type Recipient, type SendRoute } from "./draft-storage.ts";
 
 export interface Selection {
@@ -331,7 +332,7 @@ function draftEntries(key: string | null) {
 }
 
 function readDrafts(owner: ComputerDrafts): AppState["drafts"] {
-  return Object.fromEntries(draftEntries(owner.storageKey).flatMap(([key, value]) => {
+  return Object.fromEntries(owner.cache.load().flatMap(([key, value]) => {
     const saved = readStoredDraft(value);
     if (!saved) return [];
     if (saved.pending && (key !== NEW_DRAFT || saved.pending.route?.errand)) owner.unanswered.set(key, saved.pending);
@@ -938,6 +939,7 @@ function onEvent(e: DaemonEvent) {
       releaseThread(e.threadId);
       approvalRead?.changed.add(e.threadId);
       computerDrafts.unanswered.delete(e.threadId);
+      computerDrafts.cache.remove(e.threadId);
       discardDraft(e.threadId);
       set((s) => ({
         threads: s.threads.filter((t) => t.id !== e.threadId),
@@ -962,6 +964,7 @@ function onEvent(e: DaemonEvent) {
       return;
     case "compare.deleted": {
       const open = state.activeComparisonId === e.comparisonId;
+      computerDrafts.cache.remove(e.comparisonId);
       discardDraft(e.comparisonId);
       set((s) => ({ comparisons: s.comparisons.filter((c) => c.id !== e.comparisonId), ...(open ? { activeComparisonId: null } : {}) }));
       if (open && state.threads.some((t) => t.id === e.leftThreadId)) void selectThread(e.leftThreadId);
@@ -1252,6 +1255,7 @@ function forgetProject(projectId: string) {
   }
   const removedDrafts = new Set([...gone, ...state.comparisons.filter((c) => c.projectId === projectId).map((c) => c.id)]);
   for (const key of removedDrafts) {
+    computerDrafts.cache.remove(key);
     state.fileReads[key]?.pending?.cancel();
     state.drafts[key]?.files.forEach((f) => f.previewUrl && URL.revokeObjectURL(f.previewUrl));
   }
@@ -1420,7 +1424,7 @@ export const draftKeyOf = (s: AppState) => s.activeThreadId ?? s.activeCompariso
 
 type DraftState = Pick<AppState, "drafts" | "fileReads" | "sending" | "sendErrors">;
 interface ComputerDrafts {
-  storageKey: string | null;
+  cache: DraftCache;
   /** While this computer is selected its drafts live in the app state. */
   away?: DraftState;
   /** One identity per submission, until the service confirms delivery or absence. */
@@ -1428,7 +1432,7 @@ interface ComputerDrafts {
 }
 
 const draftsByComputer = new Map<string, ComputerDrafts>();
-let computerDrafts: ComputerDrafts = { storageKey: null, unanswered: new Map() };
+let computerDrafts: ComputerDrafts = { cache: new DraftCache(null), unanswered: new Map() };
 
 function switchDrafts(storageKey: string | null): Partial<DraftState> {
   let next = storageKey ? draftsByComputer.get(storageKey) : undefined;
@@ -1443,7 +1447,7 @@ function switchDrafts(storageKey: string | null): Partial<DraftState> {
   }
   computerDrafts.away = { drafts, sending, sendErrors, fileReads };
   if (!next) {
-    next = { storageKey, unanswered: new Map() };
+    next = { cache: new DraftCache(storageKey), unanswered: new Map() };
     if (storageKey) draftsByComputer.set(storageKey, next);
   }
   computerDrafts = next;
@@ -1483,15 +1487,8 @@ export function flushDrafts() {
 
 /** Other windows may have saved or sent their own drafts since this window opened. */
 function writeDrafts(owner: ComputerDrafts, drafts: DraftState["drafts"], edited: Iterable<string>) {
-  const { storageKey } = owner;
-  if (!storageKey) return;
-  const saved = new Map(draftEntries(storageKey));
-  for (const key of edited) {
-    const entry = storedDraft(drafts[key], owner.unanswered.get(key));
-    if (entry) saved.set(key, entry);
-    else saved.delete(key);
-  }
-  writeJson(storageKey, Object.fromEntries(saved));
+  return owner.cache.save(Array.from(edited, (key): [string, unknown] =>
+    [key, storedDraft(drafts[key], owner.unanswered.get(key))]));
 }
 
 function saveSubmission(owner: ComputerDrafts, key: string) {
@@ -1502,7 +1499,9 @@ function saveSubmission(owner: ComputerDrafts, key: string) {
   }
 }
 
-export function setComposerDraft(key: string, patch: Partial<ComposerDraft>, owner = computerDrafts) {
+export function setComposerDraft(key: string, patch: Partial<ComposerDraft>, from?: ComputerDrafts) {
+  const owner = from ?? computerDrafts;
+  if (!from) owner.cache.edit(key);
   const s = owner.away ?? state;
   const next = { text: "", files: [], ...s.drafts[key], ...patch };
   const empty = !next.text && !next.files.length && !next.design;
@@ -1556,6 +1555,7 @@ export function stashDraft(key: string, selected?: StashedDraft) {
   if (current) items.unshift({ draft: current });
   // Transfer ownership of the files. Only sending or removing them releases their preview URLs.
   saveStash(stash.key, items);
+  computerDrafts.cache.edit(key);
   set((s) => ({
     stash: { key: stash.key, items },
     drafts: { ...s.drafts, [key]: restore?.draft },
