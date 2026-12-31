@@ -75,7 +75,8 @@ export function matchEntries<T extends { name: string }>(entries: T[], partial: 
  * ("@src/") so the next level can be picked; a file ends it with a space.
  */
 export function insertMention(text: string, mention: Mention, caret: number, path: string, dir: boolean): { text: string; caret: number } {
-  const quoted = mention.quoted || /[\s"\\]/.test(path);
+  // A file picked at the start stays a file even if a Baku with its name loads later.
+  const quoted = mention.quoted || (!dir && mention.start === 0) || /[\s"\\]/.test(path);
   const name = path + (dir ? "/" : "");
   const insert = "@" + (quoted ? JSON.stringify(name) : name) + (dir ? "" : " ");
   const end = mention.quoted ? closingQuote(text, mention.start + 2) : -1;
@@ -90,7 +91,9 @@ export function insertMention(text: string, mention: Mention, caret: number, pat
  * and a file is never mistaken for a name ("@momo.ts", "@momo/").
  */
 export function recipientOf<T extends { name: string }>(text: string, bakus: readonly T[]): { baku: T; rest: string } | null {
-  if (!text.startsWith("@")) return null;
+  if (!text.startsWith("@") || text.startsWith('@"')) return null;
+  // A chosen name can itself begin with a quote. Escape that first character only.
+  text = text.replace(/^@\\(?=["\\])/, "@");
   const called = bakus.filter(({ name }) => fold(text.slice(1, name.length + 1)) === fold(name) && /^(?:[\s,:]|$)/.test(text.slice(name.length + 1)));
   const baku = called.sort((a, b) => b.name.length - a.name.length)[0];
   return baku ? { baku, rest: text.slice(baku.name.length + 1).replace(/^[\s,:]+/, "").trimEnd() } : null;
@@ -98,6 +101,7 @@ export function recipientOf<T extends { name: string }>(text: string, bakus: rea
 
 /** Puts a name in place of the "@query" at the start of the field. */
 export function insertRecipient(text: string, caret: number, name: string): { text: string; caret: number } {
+  name = name.replace(/^["\\]/, "\\$&");
   const start = `@${name} `;
   return { text: start + text.slice(caret).replace(/^\S*\s*/, ""), caret: start.length };
 }

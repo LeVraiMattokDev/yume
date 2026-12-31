@@ -173,6 +173,22 @@ describe("a message for a Baku", () => {
     for (const text of ["ask @Momo", "@momo.ts", "@momo/src", "@Momos", "@", "Momo hi"]) expect(to(text)).toBeNull();
   });
 
+  it("keeps a picked file distinct from a recipient even when the Baku list loads later", () => {
+    for (const path of ["Momo", "Momo,notes", "Momo 2", "zoe", "README.md", "src/app.ts"]) {
+      const file = insertMention("@m read this", { start: 0, query: "m" }, 2, path, false);
+      expect(file.text).toBe('@"' + path + '" read this');
+      expect(recipientOf(file.text, [...bakus, { name: path }, { name: '"' + path + '"' }])).toBeNull();
+    }
+  });
+
+  it("can still pick a Baku whose name itself begins with a quote or backslash", () => {
+    for (const name of ['"Momo"', '\\"Momo"', "\\\\Momo"]) {
+      const message = insertRecipient("@ read it", 1, name);
+      const baku = { name };
+      expect(recipientOf(message.text, [baku])).toEqual({ baku, rest: "read it" });
+    }
+  });
+
   it("puts the chosen name before what was already typed", () => {
     expect(insertRecipient("@mo", 3, "Momo")).toEqual({ text: "@Momo ", caret: 6 });
     expect(insertRecipient("@mo find it", 3, "Momo")).toEqual({ text: "@Momo find it", caret: 6 });

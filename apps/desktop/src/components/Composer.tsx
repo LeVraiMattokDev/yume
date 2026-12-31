@@ -480,7 +480,7 @@ export const Composer = memo(function Composer({
       if (found.length || saved.length) menu = { label: t.composer.commands, items: [...found, ...saved] };
     } else if (mention) {
       // Only at the very start, where a name says who the message is for.
-      const called = mention.start === 0 ? inOrder(bakus ?? []).filter((b) => fold(b.name).startsWith(fold(mention.query))) : [];
+      const called = mention.start === 0 && !mention.quoted ? inOrder(bakus ?? []).filter((b) => fold(b.name).startsWith(fold(mention.query))) : [];
       const callable = called.map((b, i) => ({
         id: `baku:${b.id}`,
         label: b.name,
