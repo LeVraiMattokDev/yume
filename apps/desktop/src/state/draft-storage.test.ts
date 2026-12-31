@@ -32,6 +32,16 @@ describe("Stored delivery proofs", () => {
   const a = { threadId: "a", requestId: "a".repeat(32) };
   const b = { threadId: "b", requestId: "b".repeat(32) };
 
+  it("keeps a file-only receipt separate from a follow-up without storing its attachment", () => {
+    const sent = { text: "", files: [{ name: "secret", mime: "text/plain", size: 2, dataBase64: "aGk=" }] };
+    const saved = storedDraft(draft, { first: true, draft: sent, requestId: a.requestId });
+    expect(saved).toEqual({ text: draft.text, requestId: a.requestId, length: 0, hadFiles: true });
+    expect(readStoredDraft(saved)).toMatchObject({ draft, pending: { requestId: a.requestId, missingFiles: true, draft: { text: "", files: [] } } });
+    if (!saved || typeof saved !== "object") throw new Error("Missing file receipt");
+    expect(readStoredDraft({ ...saved, hadFiles: false })?.pending).toBeUndefined();
+    expect(readStoredDraft({ ...saved, requestId: "bad", text: "" })).toBeUndefined();
+  });
+
   it("saves only destination IDs, never a reply that could be mistaken for a receipt on reload", () => {
     const result = { status: "started" as const, turnId: "turn", messageId: "message" };
     const sent: PendingSend = { draft, route: { recipients: [{ ...a, result }, b] } };

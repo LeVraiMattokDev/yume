@@ -40,6 +40,18 @@ describe("drafts shared by two windows", () => {
     expect(new DraftCache("shared").load()).toEqual([]);
   });
 
+  it("retries a failed first prompt move without overriding edits from another window", () => {
+    const first = new DraftCache("shared");
+    first.save([["home", "previous"], ["other", "old"]]);
+    vi.spyOn(localStorage, "setItem").mockImplementationOnce(() => { throw new Error("quota"); });
+    expect(first.save([["home", undefined], ["thread", proof], ["other", "new"]])).toBe(false);
+    const second = new DraftCache("shared");
+    second.load();
+    second.save([["other", "elsewhere"]]);
+    expect(first.save([["thread", "unsent"]])).toBe(true);
+    expect(new DraftCache("shared").load()).toEqual([["other", "elsewhere"], ["thread", "unsent"]]);
+  });
+
   it("can replace a malformed value but never overwrites the store if a read fails", () => {
     data.set("shared", "{");
     const first = new DraftCache("shared");

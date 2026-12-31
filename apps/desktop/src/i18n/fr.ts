@@ -133,6 +133,7 @@ export const fr: Messages = {
     manage: "Gérer les projets",
   },
   composer: {
+    deliveryNotSaved: "Impossible de sauvegarder ce brouillon. Rien n’a été envoyé. Vérifiez les autres fenêtres et l’espace disponible avant de réessayer.",
     recoveryNotSaved: "Impossible de sauvegarder une copie du message. Vérifiez le brouillon dans les autres fenêtres et l’espace disponible. Le message d’origine est intact.",
     checkSend: "Envoi incertain. Vérifiez le fil et la file d’attente avant de renvoyer le message.",
     receiptUnavailable: "Reconnectez-vous à un service compatible pour vérifier l’envoi précédent.",

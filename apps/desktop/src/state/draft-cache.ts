@@ -3,6 +3,7 @@
 export class DraftCache {
   private known = new Map<string, unknown>();
   private readonly edited = new Map<string, "write" | "remove">();
+  private deferred = new Map<string, unknown>();
 
   constructor(private readonly key: string | null) {}
 
@@ -39,25 +40,29 @@ export class DraftCache {
 
   save(updates: [string, unknown][]): boolean {
     if (!this.key) return false;
+    const writes = new Map([...this.deferred, ...updates]);
     try {
       const current = this.read();
-      const saved: [string, unknown][] = [];
-      for (const [id, value] of updates) {
+      const saved = new Map<string, unknown>();
+      for (const [id, value] of writes) {
         const previous = this.known.get(id);
         const disk = current.get(id);
         const writing = this.edited.get(id) === (value === undefined ? "remove" : "write");
         if (!writing && disk !== previous && JSON.stringify(disk) !== JSON.stringify(previous)) continue;
         if (value === undefined) current.delete(id);
         else current.set(id, value);
-        saved.push([id, value]);
+        saved.set(id, value);
       }
-      if (saved.length) localStorage.setItem(this.key, JSON.stringify(Object.fromEntries(current)));
+      if (saved.size) localStorage.setItem(this.key, JSON.stringify(Object.fromEntries(current)));
+      this.deferred.clear();
       for (const [id, value] of saved) {
         if (value === undefined) this.known.delete(id);
         else this.known.set(id, value);
       }
-      return saved.length === updates.length;
+      return updates.every(([key]) => saved.has(key));
     } catch {
+      // Retry the latest values next time storage is available, still checking for edits elsewhere.
+      this.deferred = writes;
       return false;
     } finally {
       for (const [id] of updates) this.edited.delete(id);

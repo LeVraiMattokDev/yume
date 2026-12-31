@@ -1886,6 +1886,69 @@ describe("Stashed drafts", () => {
   });
 });
 
+describe("Saving delivery information before a send", () => {
+  const attachment = { name: "shot.png", mime: "image/png", dataBase64: "QQ==", size: 1 };
+  const accepted = { status: "started", turnId: "turn_1", messageId: "msg_1" };
+
+  it.each(["thread", "new", "comparison", "mention"])("keeps a %s draft and sends nothing when local storage is full", async (kind) => {
+    daemon.sendReceipts = true;
+    const { store, connect } = await startFresh();
+    await connect();
+    const key = kind === "new" ? store.NEW_DRAFT : kind === "comparison" ? "cmp_1" : "thr_1";
+    const holder = kind === "new" ? "thr_new" : key;
+    daemon.answers["threads.create"] = () => ({ id: holder, projectId: "prj_1", status: "idle" });
+    const send = vi.fn(() => accepted);
+    daemon.answers["threads.send"] = send;
+    const { askBaku } = await import("./bakus.ts");
+    const { sendToAll } = await import("./compare.ts");
+    const draft = { text: kind === "mention" ? "@Momo  Check" : "Check", files: [attachment] };
+    const via: import("./store.ts").DraftSender | undefined = kind === "mention"
+      ? askBaku(key, { id: "baku_1", name: "Momo", threadId: "thr_b" } as Baku)
+      : kind === "comparison" ? (message, delivery) => sendToAll(["thr_1", "thr_2"], message, delivery) : undefined;
+    store.setComposerDraft(key, draft);
+    store.flushDrafts();
+    const write = localStorage.setItem;
+    const quota = vi.spyOn(localStorage, "setItem").mockImplementation((name, value) => {
+      if (name === homeDrafts) throw new Error("quota");
+      write(name, value);
+    });
+    await store.sendDraft(key, "auto", via);
+    expect(send).not.toHaveBeenCalled();
+    expect(store.getState().drafts[holder]).toMatchObject(draft);
+    expect(store.getState().sending[holder]).toBeUndefined();
+    expect(store.getState().sendErrors[holder]).toMatch(/save/i);
+    quota.mockRestore();
+    await store.sendDraft(holder, "auto", via);
+    expect(send).toHaveBeenCalledTimes(kind === "comparison" ? 2 : 1);
+    expect(store.getState().drafts[holder]).toBeUndefined();
+    expect(store.readJson(homeDrafts, {})).toEqual({});
+  });
+
+  it.each([true, false])("verifies an attachment-only submission after restart (accepted: %s)", async (delivered) => {
+    daemon.sendReceipts = true;
+    const { store, connect } = await startFresh();
+    await connect();
+    const send = vi.fn((params: Record<string, unknown>) => {
+      daemon.lose!(500);
+      throw new Error("Connection closed");
+    });
+    daemon.answers["threads.send"] = send;
+    store.setComposerDraft("thr_1", { files: [attachment] });
+    await store.sendDraft("thr_1");
+    const saved = store.readJson(homeDrafts, {});
+    const { requestId } = send.mock.calls[0]![0];
+    expect(saved).toEqual({ thr_1: { text: "", requestId, length: 0, hadFiles: true } });
+    const read = vi.fn(() => delivered ? accepted : null);
+    daemon.answers["threads.receipt"] = read;
+    const second = await startFresh({ [homeDrafts]: saved });
+    await second.connect();
+    await vi.waitFor(() => expect(read).toHaveBeenCalledExactlyOnceWith({ threadId: "thr_1", requestId }));
+    expect(send).toHaveBeenCalledOnce();
+    if (delivered) expect(second.store.getState().drafts.thr_1).toBeUndefined();
+    else expect(second.store.getState().sendErrors.thr_1).toMatch(/attach/i);
+  });
+});
+
 describe("A send whose acknowledgement was lost", () => {
   const file = { name: "shot.png", mime: "image/png", dataBase64: "QQ==", size: 1 };
   const attachment = { kind: "attachment", name: file.name, mime: file.mime, size: file.size, path: "/shot.png" };

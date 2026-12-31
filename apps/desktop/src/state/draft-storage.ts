@@ -95,7 +95,6 @@ export function remainingText(text: string, sent: string) {
   return trimmed && text.startsWith(trimmed + "\n\n") ? text.slice(trimmed.length + 2) : text;
 }
 
-/** Only an unconfirmed submission needs a marker. A length avoids saving deleted text twice. */
 /** Sources are remembered across edits until each change has been confirmed. */
 export interface DraftRecovery {
   /** True when a window closed and an original's files may need to be read again. */
@@ -112,6 +111,7 @@ export function prependDraft({ text, files, design }: ComposerDraft, current?: C
   };
 }
 
+/** A length avoids saving the original text twice. A file-only submission has a zero-length prefix. */
 export function storedDraft(current: ComposerDraft | undefined, sent?: PendingSend, recovery?: DraftRecovery) {
   if (!sent && recovery) {
     const saved = recovery.staged ? prependDraft(recovery.staged, current) : current;
@@ -120,12 +120,14 @@ export function storedDraft(current: ComposerDraft | undefined, sent?: PendingSe
   }
   const input = current?.text ?? "";
   const text = sent?.first ? [sent.draft.text, input].filter(Boolean).join("\n\n") : input;
-  if (!sent || !text) return text || undefined;
+  if (!sent) return text || undefined;
   const { draft, requestId, route } = sent;
-  const original = text.startsWith(draft.text) ? draft.text : draft.text.trimEnd();
-  if (!original || (text !== original && !text.startsWith(original + "\n\n"))) return text;
+  const hadFiles = sent.missingFiles || draft.files.length > 0;
+  const filesOnly = hadFiles && !draft.text.trim();
+  const original = filesOnly ? "" : text.startsWith(draft.text) ? draft.text : draft.text.trimEnd();
+  if (!filesOnly && (!original || (text !== original && !text.startsWith(original + "\n\n")))) return text || undefined;
   const proof = route ? { route: { errand: route.errand, recipients: route.recipients.map(({ threadId, requestId }) => ({ threadId, requestId })) } } : { requestId };
-  return { text, ...proof, length: original.length, design: draft.design, hadFiles: sent.missingFiles || draft.files.length > 0 };
+  return { text, ...proof, length: original.length, design: draft.design, hadFiles };
 }
 
 export function readStoredDraft(value: unknown): { draft: ComposerDraft; pending?: PendingSend; recovery?: DraftRecovery } | undefined {
@@ -139,12 +141,14 @@ export function readStoredDraft(value: unknown): { draft: ComposerDraft; pending
       recovery: { sources: new Map(recovering.map((id) => [id, hadFiles !== false])) },
     };
   }
-  if (typeof text !== "string" || !text) return;
+  const filesOnly = length === 0 && hadFiles === true;
+  if (typeof text !== "string" || (!text && !filesOnly)) return;
   const targets = readRoute(route);
   const proof = targets ? { route: targets } : requestIdOf(requestId) ? { requestId } : null;
-  if (!proof) return route ? { draft: { text, files: [] } } : undefined;
-  if (typeof length !== "number" || !Number.isInteger(length) || length < 1 || length > text.length ||
-    (length !== text.length && !text.startsWith("\n\n", length))) return { draft: { text, files: [] } };
+  if (!proof) return route && text ? { draft: { text, files: [] } } : undefined;
+  const prefix = typeof length === "number" && Number.isInteger(length) && length > 0 && length <= text.length &&
+    (length === text.length || text.startsWith("\n\n", length));
+  if (!filesOnly && !prefix) return { draft: { text, files: [] } };
   const draft: ComposerDraft = { text, files: [], design: DESIGN_KINDS.find((kind) => kind === design) };
   return { draft, pending: { ...proof, draft: { ...draft, text: text.slice(0, length) }, missingFiles: hadFiles !== false } };
 }

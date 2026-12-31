@@ -1533,11 +1533,10 @@ function writeDrafts(owner: ComputerDrafts, drafts: DraftState["drafts"], edited
 }
 
 function saveSubmission(owner: ComputerDrafts, key: string) {
-  if (owner.away) writeDrafts(owner, owner.away.drafts, [key]);
-  else {
-    saveDrafts([key]);
-    flushDrafts();
-  }
+  // Move a first prompt from the home screen and save its receipt in the same write.
+  const keys = owner.unanswered.get(key)?.first ? [key, NEW_DRAFT] : [key];
+  if (!owner.away) for (const id of keys) editedDrafts.delete(id);
+  return writeDrafts(owner, (owner.away ?? state).drafts, keys);
 }
 
 export function setComposerDraft(key: string, patch: Partial<ComposerDraft>, from?: ComputerDrafts) {
@@ -1725,7 +1724,7 @@ async function checkSend(key: string, pending: PendingSend): Promise<boolean> {
     } else {
       const current = state.drafts[key];
       if (current && sameSubmission(current, pending)) retryIds.set(current, recipients);
-      if (pending.route) sendError(owner, key, pending.missingFiles ? getT().composer.reattach : getT().composer.notReceived);
+      if (pending.missingFiles || pending.route) sendError(owner, key, pending.missingFiles ? getT().composer.reattach : getT().composer.notReceived);
     }
     saveSubmission(owner, key);
     return absent;
@@ -1760,19 +1759,20 @@ export async function sendDraft(key: string, delivery: "auto" | "steer" = "auto"
     if (previous) {
       setPhase("sending");
       const absent = await checkSend(key, previous);
-      if (!absent || client !== source || connection !== state.connection || state.drafts[key] !== draft || state.fileReads[key]?.pending) return;
+      if (!absent || previous.missingFiles || client !== source || connection !== state.connection || state.drafts[key] !== draft || state.fileReads[key]?.pending) return;
     }
     sendError(owner, key);
     if (via) {
       setPhase("sending");
       const route = (threadIds: string[], errand?: Errand) => {
         if (client !== source || connection !== state.connection) throw new Error(getT().connection.disconnected);
+        if (state.drafts[key] !== draft) throw new Error(getT().composer.draftChanged);
         if (connection.state !== "open" || !connection.daemon.sendReceipts) return;
         const recipients = threadIds.map((threadId) => ({ threadId, requestId: requestIdFor(draft, threadId) }));
         retryIds.delete(draft);
         pending = { draft, route: { recipients, errand } };
         owner.unanswered.set(key, pending);
-        saveSubmission(owner, key);
+        if (!saveSubmission(owner, key)) throw new Error(getT().composer.deliveryNotSaved);
         return pending.route;
       };
       await via({ ...message, route }, delivery, setPhase);
@@ -1791,7 +1791,7 @@ export async function sendDraft(key: string, delivery: "auto" | "steer" = "auto"
           clearDraft(key, draft, owner);
         }
         // Persist the ID before a fast close or reload can hide the acknowledgement.
-        saveSubmission(owner, threadId);
+        if (!saveSubmission(owner, threadId)) throw new Error(getT().composer.deliveryNotSaved);
       }
       await sendMessage(source, threadId, message, delivery, pending?.requestId);
       if (pending) owner.unanswered.delete(threadId);

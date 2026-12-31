@@ -133,6 +133,7 @@ export const es: Messages = {
     manage: "Gestionar proyectos",
   },
   composer: {
+    deliveryNotSaved: "No se pudo guardar el borrador. No se envió nada. Revisa las otras ventanas y el espacio disponible e inténtalo de nuevo.",
     recoveryNotSaved: "No se pudo guardar una copia del mensaje. Revisa el borrador en otras ventanas y el espacio disponible. El original sigue intacto.",
     checkSend: "Envío sin confirmar. Revisa el hilo y la cola antes de volver a enviar.",
     receiptUnavailable: "Vuelve a conectarte a un servicio compatible para comprobar el envío anterior.",
