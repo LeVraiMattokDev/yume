@@ -10,7 +10,7 @@ import { hasMod, kbd } from "../lib/kbd.ts";
 import { useMessageJump } from "../lib/message-jump.ts";
 import { touchOnly } from "../lib/phone.ts";
 import { EXIT_MS, prefersReducedMotion } from "../lib/presence.ts";
-import { FOCUS_COMPOSER_EVENT, isComposing } from "../lib/shortcuts.ts";
+import { FOCUS_COMPOSER_EVENT } from "../lib/shortcuts.ts";
 import { download } from "../lib/download.ts";
 import { useFollow } from "../lib/follow.ts";
 import { EDITORS, revealLabel } from "../lib/open-in.ts";
@@ -22,7 +22,8 @@ import { Perch } from "./baku/Perch.tsx";
 import { Composer } from "./Composer.tsx";
 import { CompactionStrip } from "./ContextGauge.tsx";
 import type { MenuEntry } from "./ContextMenu.tsx";
-import { IconAlert, IconArchive, IconArrowDown, IconChevron, IconClipboard, IconClose, IconCode, IconCopy, IconDownload, IconExplorer, IconRefresh, IconSearch, IconUnarchive } from "./icons.tsx";
+import { FindField } from "./FindField.tsx";
+import { IconAlert, IconArchive, IconArrowDown, IconClipboard, IconCode, IconCopy, IconDownload, IconExplorer, IconRefresh, IconSearch, IconUnarchive } from "./icons.tsx";
 import { MessageView } from "./MessageView.tsx";
 import { modelLabel } from "./ModelPicker.tsx";
 import { QueueStrip } from "./QueueStrip.tsx";
@@ -458,70 +459,12 @@ function FindBar({
     }
   };
 
-  const count = ranges.length;
-  const status = words && (count ? t.thread.findCount(index + 1, count) : found.words === words ? t.thread.noMatches : "…");
   return (
-    <div
-      role="search"
-      className="yume-enter absolute top-3 right-4 z-10 flex max-w-[calc(100%-2rem)] items-center gap-1 rounded-bubble bg-cloud-warm py-1 pr-1 pl-3 shadow-[var(--shadow-ink)] ring-1 ring-cloud-shade phone:inset-x-3 phone:max-w-none"
-    >
-      <IconSearch width={15} height={15} className="shrink-0 text-ink-mute" />
-      <input
-        ref={input}
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-        onKeyDown={(e) => {
-          if (isComposing(e.nativeEvent)) return;
-          if (e.key === "Enter") {
-            e.preventDefault();
-            jump(e.shiftKey ? -1 : 1);
-          } else if (e.key === "Escape") {
-            // Closes the find bar only: the running agent keeps going.
-            e.preventDefault();
-            e.stopPropagation();
-            onClose();
-          }
-        }}
-        placeholder={t.thread.findPlaceholder}
-        aria-label={t.thread.find}
-        className="w-44 min-w-0 rounded-chip bg-transparent px-1 py-1 text-sm text-ink outline-none placeholder:text-ink-mute focus-visible:outline-none phone:flex-1"
-      />
-      <span className="shrink-0 text-right text-xs text-ink-mute @sm/transcript:min-w-14" aria-live="polite" title={status}>
-        <span className="@max-sm/transcript:sr-only">{status}</span>
-        <span className="rounded-chip bg-cloud-line px-1.5 py-0.5 tabular-nums empty:hidden @sm/transcript:hidden" aria-hidden>
-          {words && (count ? `${index + 1}/${count}` : found.words === words ? "0" : "…")}
-        </span>
-      </span>
-      <button
-        type="button"
-        onClick={() => jump(-1)}
-        disabled={!count}
-        aria-label={t.thread.prevMatch}
-        title={`${t.thread.prevMatch} (${kbd("Shift+Enter")})`}
-        className="grid size-7 shrink-0 place-items-center rounded-chip text-ink-soft hover:bg-cloud-line hover:text-ink disabled:opacity-40 phone:size-9"
-      >
-        <IconChevron width={15} height={15} className="rotate-180" />
-      </button>
-      <button
-        type="button"
-        onClick={() => jump(1)}
-        disabled={!count}
-        aria-label={t.thread.nextMatch}
-        title={`${t.thread.nextMatch} (${kbd("Enter")})`}
-        className="grid size-7 shrink-0 place-items-center rounded-chip text-ink-soft hover:bg-cloud-line hover:text-ink disabled:opacity-40 phone:size-9"
-      >
-        <IconChevron width={15} height={15} />
-      </button>
-      <button
-        type="button"
-        onClick={onClose}
-        aria-label={t.common.close}
-        title={`${t.common.close} (${kbd("Esc")})`}
-        className="grid size-7 shrink-0 place-items-center rounded-chip text-ink-soft hover:bg-cloud-line hover:text-ink phone:size-9"
-      >
-        <IconClose width={15} height={15} />
-      </button>
-    </div>
+    <FindField
+      input={input} label={t.thread.find} query={query} onQuery={setQuery}
+      count={ranges.length} index={index} complete={found.words === words}
+      onStep={jump} onClose={onClose}
+    />
   );
 }
 
