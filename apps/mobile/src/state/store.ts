@@ -287,6 +287,26 @@ function saveComputers(computers: Computer[]) {
 
 export const retryConnection = () => client?.resume();
 
+/** A push can outlive a pairing. Only its own computer can identify the thread. */
+export function followNotification(computerId: unknown, threadId: unknown, showList: () => void, showThread: (id: string) => void) {
+  if (typeof threadId !== "string" || !threadId || typeof computerId !== "string" || !state.computers.some((c) => c.id === computerId)) return;
+  if (computerId !== state.computerId) {
+    showList();
+    void switchComputer(computerId);
+  }
+  const picked = selection;
+  const check = () => {
+    if (selection !== picked || state.computerId !== computerId || !state.computers.some((c) => c.id === computerId)) return stop();
+    const status = state.connection.state;
+    if (status === "connecting" || status === "paused" || (status === "open" && !state.loaded && !state.listError)) return;
+    stop();
+    if (status === "open" && state.threads.some((t) => t.id === threadId)) showThread(threadId);
+  };
+  const stop = subscribe(check);
+  check();
+  return stop;
+}
+
 /** One call to the computer in use. Rejects with a `DaemonError`. */
 export async function call<M extends RpcMethod>(method: M, params: RpcParams<M>, timeoutMs?: number): Promise<RpcResult<M>> {
   const from = client;

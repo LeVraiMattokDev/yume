@@ -54,7 +54,7 @@ vi.mock("../src/lib/client.ts", async (original) => ({ ...(await original<typeof
 const { DaemonError } = await import("../src/lib/client.ts");
 
 const {
-  addComputer, answer, archiveThread, boot, forgetComputer, getState, NEW_DRAFT, openThread, readOutcome, readThread, retryThread, retryThreads,
+  addComputer, answer, archiveThread, boot, followNotification, forgetComputer, getState, NEW_DRAFT, openThread, readOutcome, readThread, retryThread, retryThreads,
   sendDraft, set, setDraft, setGroupByProject, startThread, switchComputer, togglePin,
 } = await import("../src/state/store.ts");
 
@@ -121,6 +121,77 @@ describe("saved phone data", () => {
     expect(getState()).toMatchObject({ computerId: "valid", theme: "mist", notify: { approvals: true, finished: false } });
     expect(getState().computers).toMatchObject([{ id: "valid", addresses: [{ kind: null, url }] }]);
     expect(getState().drafts).toEqual({ good: { text: "Keep it", pictures: [] } });
+  });
+});
+
+describe("opening a notification", () => {
+  it("never opens a matching thread on this computer when the notification has no known owner", async () => {
+    answers["threads.list"] = [thread("same")];
+    await pair();
+    const forgotten = getState().computerId!;
+    await pair();
+    await forgetComputer(forgotten);
+    const selected = getState().computerId;
+    const list = vi.fn();
+    const show = vi.fn();
+    for (const id of [forgotten, undefined, "", 42]) followNotification(id, "same", list, show);
+    await settled();
+    expect(list).not.toHaveBeenCalled();
+    expect(show).not.toHaveBeenCalled();
+    expect(getState().computerId).toBe(selected);
+    followNotification(selected, "same", list, show);
+    expect(show.mock.calls).toEqual([["same"]]);
+  });
+
+  it("waits for the selected computer and its own list, then cancels on another switch", async () => {
+    answers["threads.list"] = [thread("same")];
+    await pair();
+    const first = getState().computerId!;
+    await pair();
+    const second = getState().computerId!;
+    const pending = Promise.withResolvers<Thread[]>();
+    answers["threads.list"] = pending.promise;
+    const list = vi.fn();
+    const show = vi.fn();
+    followNotification(first, "same", list, show);
+    await settled();
+    expect(list).toHaveBeenCalledOnce();
+    expect(show).not.toHaveBeenCalled();
+    await switchComputer(second);
+    pending.resolve([thread("same")]);
+    await settled();
+    expect(show).not.toHaveBeenCalled();
+    followNotification(first, "same", list, show);
+    await settled();
+    expect(getState().computerId).toBe(first);
+    expect(show.mock.calls).toEqual([["same"]]);
+  });
+
+  it("does not navigate on a missing key or a missing thread", async () => {
+    await pair();
+    const owner = getState().computerId!;
+    kept.delete(`yume.key.${owner}`);
+    await pair();
+    const selected = getState().computerId!;
+    const show = vi.fn();
+    followNotification(selected, "missing", vi.fn(), show);
+    followNotification(owner, "same", vi.fn(), show);
+    await settled();
+    expect(getState().connection.state).toBe("refused");
+    expect(show).not.toHaveBeenCalled();
+  });
+
+  it("only opens the last tap when two notifications arrive during startup", async () => {
+    const pending = Promise.withResolvers<Thread[]>();
+    answers["threads.list"] = pending.promise;
+    await pair();
+    const show = vi.fn();
+    const stop = followNotification(getState().computerId, "first", vi.fn(), show);
+    stop?.();
+    followNotification(getState().computerId, "second", vi.fn(), show);
+    pending.resolve([thread("first"), thread("second")]);
+    await settled();
+    expect(show.mock.calls).toEqual([["second"]]);
   });
 });
 
