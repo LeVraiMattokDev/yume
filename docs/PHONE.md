@@ -13,6 +13,8 @@ A native app for Android and iPhone (`apps/mobile`): threads, search in titles a
 - Tap a thread title for its token counts and estimated cost at API prices. **Usage**, in the settings, has the totals of every thread.
 - Type `/` to insert a saved prompt into a draft. In **Settings**, the agent switches for reply suggestions and context sharing apply to the paired computer and its other clients.
 - While disconnected, you can search loaded thread titles and edit drafts. Message search, sending and approvals require a connection.
+- Drafts belong to the paired computer. With a service that supports delivery receipts, the phone saves a tracking ID before sending. If saving fails, the message stays in the composer. If the connection drops, Yume checks whether the computer received it when you return. Photos stay in memory, so you may have to attach them again after restarting the app.
+- If you lock the phone while it connects, Yume waits until the app returns to the foreground. Tapping a notification opens the thread on the computer that sent it if the pairing and thread still exist.
 
 The phone reaches the computer in one of these ways, and moves between those it knows by itself:
 
