@@ -653,6 +653,10 @@ function countLines(path: string): number {
 
 const MAX_DIFF_BYTES = 400_000;
 
+/** A literal pathspec also matches a directory's contents. Use a glob with only literal
+ * characters, escaping the first one too so Git matches the whole name even for a plain path. */
+const exactFile = (path: string) => ":(top,glob)" + path.replace(/^.|[\\*?\[]/gs, "\\$&");
+
 /** Diff of a file (as `gitStatus` names it) against HEAD, or against the commit `since` (index + working tree), including untracked files. */
 export async function gitDiff(cwd: string, path: string, { oldPath, since = "HEAD", images = false }: { oldPath?: string; since?: string; images?: boolean } = {}): Promise<GitDiff> {
   const top = await topLevel(cwd);
@@ -792,7 +796,14 @@ async function commitRange({ top, head }: GitHistory, id: string): Promise<strin
   const [actual, first] = parents.stdout.trim().split(" ");
   // Git also accepts a tag that points at a commit. Only the commit's own id is valid.
   if (ancestor.code !== 0 || parents.code !== 0 || actual !== commit) throw new GitError("This commit is not in the thread's history.");
-  return first ? [first, commit] : [commit];
+  if (first) return [first, commit];
+  // rev-list hides a shallow boundary's parents. The original commit header still names them.
+  const header = await git(top, ["cat-file", "commit", commit], { env: LOCAL_OBJECTS, maxStdoutBytes: 512 });
+  const parent = /^tree [a-f0-9]+\nparent ([a-f0-9]+)\n/.exec(header.stdout)?.[1];
+  if (!parent) return [commit];
+  const available = await git(top, ["cat-file", "-e", `${parent}^{commit}`], options);
+  if (available.code !== 0) throw new GitError("The first parent of this commit is not available in this shallow clone.");
+  return [parent, commit];
 }
 
 const COMMIT_DIFF = ["diff-tree", "-r", "--root", "--no-commit-id", "--no-ext-diff", "--no-textconv", "--no-color", "--submodule=short", "-M", "-l1000"];
@@ -817,9 +828,10 @@ export async function gitCommitDiff(history: GitHistory, commit: string, path: s
   const file = (await changedIn(history, range, false)).find((f) => f.path === path);
   if (!file || (oldPath !== undefined && file.oldPath !== oldPath)) throw new GitError("This file is not part of the commit.");
   const paths = file.oldPath ? [file.oldPath, path] : [path];
-  const args = [LITERAL, ...COMMIT_DIFF, "-p", "--full-index", ...range, "--", ...paths];
+  const args = [...COMMIT_DIFF, "-p", "--full-index", ...range, "--", ...paths.map(exactFile)];
   const result = await git(history.top, args, { env: LOCAL_OBJECTS, maxStdoutBytes: MAX_DIFF_BYTES });
-  return asGitDiff(history.top, path, result, images ? "commit" : false);
+  const patch = await asGitDiff(history.top, path, result, images ? "commit" : false);
+  return range.length === 2 ? { ...patch, beforeCommit: range[0] } : patch;
 }
 
 function nullDevice() {
