@@ -57,6 +57,7 @@ const agent = (id: string, state: ProviderInfo["availability"]["state"] = "ready
 const thread = (id: string) => ({ id, title: id, projectId: "p", archivedAt: null, updatedAt: 0 }) as Thread;
 const request = (requestId: string) => ({ threadId: "t", requestId, createdAt: 0 }) as PendingApproval;
 const settled = () => new Promise((resolve) => setTimeout(resolve));
+const savedTexts = (id = getState().computerId!) => JSON.parse(kept.get("yume.drafts") ?? "{}").computers?.[id] ?? {};
 
 let pairings = 0;
 const pair = async () => {
@@ -650,7 +651,7 @@ it.each(["thread.deleted", "project.deleted"] as const)("releases the conversati
   expect(s.queues.t).toBeUndefined();
   expect(s.errors.t).toBeUndefined();
   expect(s.drafts.t).toBeUndefined();
-  expect(JSON.parse(kept.get("yume.drafts")!)).toEqual({ other: "Keep me" });
+  expect(savedTexts()).toEqual({ other: "Keep me" });
   expect(calls.filter((c) => c.method === "threads.unsubscribe")).toHaveLength(1);
   close();
   expect(calls.filter((c) => c.method === "threads.unsubscribe")).toHaveLength(1);
@@ -690,15 +691,14 @@ describe("a message that could not leave", () => {
     answers["threads.send"] = reply.promise;
     vi.useFakeTimers();
     try {
-      const saved = () => JSON.parse(kept.get("yume.drafts") ?? "{}");
       setDraft("t", { text: "First" });
       const sent = sendDraft("t", "auto");
       setDraft("t", { text: "Second" });
       await vi.advanceTimersByTimeAsync(300);
-      expect(saved()).toEqual({ t: "First\n\nSecond" });
+      expect(savedTexts()).toEqual({ t: "First\n\nSecond" });
       reply.resolve({});
       await sent;
-      expect(saved()).toEqual({ t: "Second" });
+      expect(savedTexts()).toEqual({ t: "Second" });
     } finally {
       vi.useRealTimers();
     }
@@ -709,7 +709,7 @@ describe("a message that could not leave", () => {
     await boot();
     setDraft("typing", { text: "Not finished yet" });
     phone.addEventListener.mock.calls.at(-1)![1]("background");
-    expect(JSON.parse(kept.get("yume.drafts") ?? "{}")).toMatchObject({ typing: "Not finished yet" });
+    expect(savedTexts()).toMatchObject({ typing: "Not finished yet" });
   });
 
   it("keeps follow-up edits and photos made while a worktree is created", async () => {
@@ -746,20 +746,24 @@ describe("a message that could not leave", () => {
     computer.onEvent({ type: "thread.deleted", threadId: "t", projectId: "p" });
     await sent;
     expect(getState().drafts.t?.text).toBeFalsy();
-    expect(JSON.parse(kept.get("yume.drafts") ?? "{}")).not.toHaveProperty("t");
+    expect(savedTexts()).not.toHaveProperty("t");
   });
 
   it("never sends the first message to a computer selected while creating a thread", async () => {
     await pair();
+    const first = getState().computerId!;
     const worktree = Promise.withResolvers<Thread>();
     answers["threads.create"] = worktree.promise;
     setDraft(NEW_DRAFT, { text: "First" });
     const started = startThread();
     await pair();
+    setDraft(NEW_DRAFT, { text: "Other" });
     worktree.resolve(thread("made"));
     expect(await started).toBeNull();
     expect(calls.some((c) => c.method === "threads.send")).toBe(false);
     expect(getState().threads).toEqual([]);
+    expect(getState().drafts[NEW_DRAFT]).toEqual({ text: "Other", pictures: [] });
+    await switchComputer(first);
     expect(getState().drafts[NEW_DRAFT]).toMatchObject({ text: "First", sending: false });
   });
 
@@ -796,16 +800,153 @@ describe("a message that could not leave", () => {
   });
 });
 
-it("keeps what is being written when another computer is shown, and when the app starts again", async () => {
-  await pair();
-  setDraft("t", { text: "Fix the bui" });
-  setDraft("t", { text: "Fix the build" });
-  setDraft("gone", { text: "Never mind" });
-  computer.onEvent({ type: "thread.deleted", threadId: "gone", projectId: "p" });
-  await pair();
-  expect(getState().drafts.t).toMatchObject({ text: "Fix the build" });
-  await vi.waitFor(() => expect(JSON.parse(kept.get("yume.drafts")!)).toEqual({ t: "Fix the build" }));
-  setDraft("t", { text: "" });
-  await boot();
-  expect(getState().drafts.t).toEqual({ text: "Fix the build", pictures: [] });
+describe("drafts on different computers", () => {
+  const picture = { uri: "file:one", name: "one.jpg", mime: "image/jpeg", dataBase64: "photo-data" };
+
+  it("isolates existing and new conversations with the same ids, including photos, errors and deletions", async () => {
+    answers["threads.list"] = [thread("t")];
+    await pair();
+    const first = getState().computerId!;
+    setDraft("t", { text: "Fix the bui" });
+    setDraft("t", { text: "Fix the build", pictures: [picture], error: "Private error" });
+    setDraft(NEW_DRAFT, { text: "New on A", pictures: [picture] });
+    const original = getState().drafts;
+    await pair();
+    const second = getState().computerId!;
+    expect(getState().drafts).toEqual({});
+    setDraft("t", { text: "Other build" });
+    setDraft(NEW_DRAFT, { text: "New on B" });
+    computer.onEvent({ type: "thread.deleted", threadId: "t", projectId: "p" });
+    expect(savedTexts(second)).toEqual({ new: "New on B" });
+    expect(savedTexts(first)).toEqual({ t: "Fix the build", new: "New on A" });
+    expect(kept.get("yume.drafts")).not.toMatch(/photo-data|Private error/);
+    await switchComputer(first);
+    expect(getState().drafts).toEqual(original);
+    await boot();
+    expect(getState().drafts).toEqual({ t: { text: "Fix the build", pictures: [] }, new: { text: "New on A", pictures: [] } });
+    await switchComputer(second);
+    expect(getState().drafts).toEqual({ new: { text: "New on B", pictures: [] } });
+  });
+
+  it("applies late confirmations and failures only to the original pending drafts", async () => {
+    await pair();
+    const first = getState().computerId!;
+    const a = Promise.withResolvers<unknown>();
+    answers["threads.send"] = a.promise;
+    setDraft("t", { text: "Send A", pictures: [picture] });
+    const sentA = sendDraft("t", "auto");
+    setDraft("t", { text: "Then A" });
+    await pair();
+    const second = getState().computerId!;
+    const b = Promise.withResolvers<unknown>();
+    answers["threads.send"] = b.promise;
+    setDraft("t", { text: "Send B" });
+    const sentB = sendDraft("t", "auto");
+    setDraft("t", { text: "Then B" });
+    a.reject(new Error("A offline"));
+    await sentA;
+    expect(getState().drafts.t).toMatchObject({ text: "Then B", pictures: [], sending: true });
+    expect(savedTexts(first)).toEqual({ t: "Send A\n\nThen A" });
+    expect(savedTexts(second)).toEqual({ t: "Send B\n\nThen B" });
+    await switchComputer(first);
+    b.resolve({});
+    await sentB;
+    expect(getState().drafts.t).toMatchObject({ text: "Send A\n\nThen A", pictures: [picture], sending: false, error: "A offline" });
+    await switchComputer(second);
+    expect(getState().drafts.t).toMatchObject({ text: "Then B", pictures: [], sending: false });
+    expect(savedTexts(second)).toEqual({ t: "Then B" });
+  });
+
+  it("adds photos selected before a switch to the original draft and ignores a forgotten destination", async () => {
+    await pair();
+    const first = getState().computerId!;
+    const attach = () => setDraft("t", (before) => ({ pictures: [...before.pictures, picture] }), first);
+    setDraft("t", { text: "A" });
+    await pair();
+    const second = getState().computerId!;
+    setDraft("t", { text: "B" });
+    attach();
+    expect(getState().drafts.t).toEqual({ text: "B", pictures: [] });
+    await switchComputer(first);
+    expect(getState().drafts.t).toEqual({ text: "A", pictures: [picture] });
+    await forgetComputer(first);
+    attach();
+    expect(getState().computerId).toBe(second);
+    expect(getState().drafts.t).toEqual({ text: "B", pictures: [] });
+    expect(savedTexts(first)).toEqual({});
+  });
+
+  it("does not apply an obsolete send when a thread id is reused", async () => {
+    await pair();
+    const old = Promise.withResolvers<unknown>();
+    answers["threads.send"] = old.promise;
+    setDraft("t", { text: "Old" });
+    const previous = sendDraft("t", "auto");
+    computer.onEvent({ type: "thread.deleted", threadId: "t", projectId: "p" });
+    computer.onEvent({ type: "thread.updated", thread: thread("t") });
+    const next = Promise.withResolvers<unknown>();
+    answers["threads.send"] = next.promise;
+    setDraft("t", { text: "New" });
+    const current = sendDraft("t", "auto");
+    old.reject(new Error("Too late"));
+    await previous;
+    expect(savedTexts()).toEqual({ t: "New" });
+    expect(getState().drafts.t).toMatchObject({ text: "", sending: true });
+    next.resolve({});
+    await current;
+    expect(savedTexts()).toEqual({});
+  });
+
+  it("keeps the active draft on re-pairing but erases a forgotten computer even if a send fails later", async () => {
+    await pair();
+    const first = getState().computers[0]!;
+    setDraft("t", { text: "A", pictures: [picture] });
+    await addComputer({ computer: { ...first, deviceId: "replacement" }, token: "replacement-key" });
+    expect(getState().drafts.t).toEqual({ text: "A", pictures: [picture] });
+    const result = Promise.withResolvers<unknown>();
+    answers["threads.send"] = result.promise;
+    const sent = sendDraft("t", "auto");
+    await pair();
+    setDraft("t", { text: "B" });
+    await forgetComputer(first.id);
+    result.reject(new Error("Gone"));
+    await sent;
+    expect(savedTexts(first.id)).toEqual({});
+    expect(getState().drafts.t).toEqual({ text: "B", pictures: [] });
+    await addComputer({ computer: first, token: "new-key" });
+    expect(getState().drafts).toEqual({});
+    expect(kept.get("yume.drafts")).not.toMatch(/replacement|new-key|dev_1|https:/);
+  });
+
+  it("migrates a flat cache once for the only known computer", async () => {
+    await pair();
+    const first = getState().computers[0]!;
+    kept.set("yume.computers", JSON.stringify([first]));
+    kept.set("yume.drafts", JSON.stringify({ t: "Legacy", new: "Start" }));
+    await boot();
+    expect(savedTexts(first.id)).toEqual({ t: "Legacy", new: "Start" });
+    await pair();
+    expect(getState().drafts).toEqual({});
+    await boot();
+    expect(getState().drafts).toEqual({});
+    await switchComputer(first.id);
+    expect(getState().drafts.t?.text).toBe("Legacy");
+  });
+
+  it("preserves ambiguous old text separately without assigning it after a computer is removed", async () => {
+    await pair();
+    const first = getState().computerId!;
+    await pair();
+    kept.set("yume.computers", JSON.stringify(getState().computers.slice(0, 2)));
+    kept.set("yume.drafts", JSON.stringify({ t: "Unattributed", new: "Private", bad: {} }));
+    await boot();
+    expect(getState().drafts).toEqual({});
+    await switchComputer(first);
+    expect(getState().drafts).toEqual({});
+    setDraft("t", { text: "Current" });
+    await forgetComputer(first);
+    await boot();
+    expect(getState().drafts).toEqual({});
+    expect(JSON.parse(kept.get("yume.drafts")!).unassigned).toEqual({ t: "Unattributed", new: "Private" });
+  });
 });

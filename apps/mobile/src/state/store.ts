@@ -44,8 +44,8 @@ export interface Draft {
   pictures: Picture[];
   /** What was in it is on its way. */
   sending?: boolean;
-  /** Keep the original text on disk until the computer confirms delivery. */
-  pendingText?: string;
+  /** The original draft identifies this send even if its thread is deleted and imported again. */
+  pending?: Draft;
   /** Why it is still here. */
   error?: string;
 }
@@ -186,17 +186,18 @@ export async function boot() {
     readJson<unknown>("drafts", {}),
   ]);
   const computers = savedComputers(saved, typeof __DEV__ !== "undefined" && __DEV__);
-  const drafts = texts && typeof texts === "object" && !Array.isArray(texts) ? Object.entries(texts) : [];
   set({
     computers,
+    computerId: null,
+    drafts: {},
     theme: theme !== "auto" && SKIES.includes(theme) ? theme : "auto",
     groupByProject: groupByProject === true,
     notify: {
       approvals: typeof notify?.approvals === "boolean" ? notify.approvals : state.notify.approvals,
       finished: typeof notify?.finished === "boolean" ? notify.finished : state.notify.finished,
     },
-    drafts: Object.fromEntries(drafts.flatMap(([key, text]) => typeof text === "string" && text ? [[key, { ...NO_DRAFT, text }]] : [])),
   });
+  restoreDrafts(texts, computerId);
   const first = computers.find((c) => c.id === computerId) ?? computers[0];
   if (first) await switchComputer(first.id);
   set({ ready: true });
@@ -231,9 +232,13 @@ function leaveComputer() {
 export async function switchComputer(id: string) {
   const computer = state.computers.find((c) => c.id === id);
   if (!computer) return;
+  if (savingDrafts !== undefined) saveDrafts();
+  if (state.computerId) awayDrafts.set(state.computerId, state.drafts);
+  const drafts = awayDrafts.get(id) ?? {};
+  awayDrafts.delete(id);
   leaveComputer();
   const picked = selection;
-  set({ ...EMPTY, computerId: id, connection: { state: "connecting" } });
+  set({ ...EMPTY, computerId: id, drafts, connection: { state: "connecting" } });
   writeJson("computer", id);
   const [token, marks] = await Promise.all([readToken(id), readJson<ThreadMarks | null>(marksKey(id), null)]);
   // The user may even have switched away and back while the keychain answered.
@@ -280,9 +285,11 @@ export async function forgetComputer(id: string) {
   await forgetToken(id);
   saveComputers(state.computers.filter((c) => c.id !== id));
   const forgotten = forgetJson(marksKey(id));
+  awayDrafts.delete(id);
+  saveDrafts();
   if (id === state.computerId) {
     leaveComputer();
-    set({ ...EMPTY, computerId: null });
+    set({ ...EMPTY, computerId: null, drafts: {} });
     if (state.computers[0]) await switchComputer(state.computers[0].id);
   }
   await forgotten;
@@ -643,70 +650,116 @@ export function openThread(threadId: string): () => void {
 export const NEW_DRAFT = "new";
 export const NO_DRAFT: Draft = { text: "", pictures: [] };
 
-export function setDraft(key: string, patch: Partial<Draft>) {
-  set((s) => ({ drafts: { ...s.drafts, [key]: { ...(s.drafts[key] ?? NO_DRAFT), ...patch } } }));
-  if (patch.sending !== undefined) return saveDrafts();
+/** Only the active computer's drafts are visible. Imported threads can have identical ids. */
+const awayDrafts = new Map<string, AppState["drafts"]>();
+const draftsOf = (id: string) => id === state.computerId ? state.drafts : awayDrafts.get(id);
+let unassigned: Record<string, string> = {};
+let savingDrafts: ReturnType<typeof setTimeout> | undefined;
+
+const recordOf = (value: unknown) =>
+  value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+const textEntries = (value: unknown) =>
+  Object.entries(recordOf(value)).filter((entry): entry is [string, string] => typeof entry[1] === "string" && !!entry[1]);
+
+function restoreDrafts(value: unknown, previous: string | null) {
+  clearTimeout(savingDrafts);
+  savingDrafts = undefined;
+  awayDrafts.clear();
+  const saved = recordOf(value);
+  const scoped = saved.version === 2;
+  const byComputer = recordOf(saved.computers);
+  const legacy = textEntries(scoped ? saved.unassigned : saved);
+  // The flat cache has no ownership information. Never guess between computers, even on a later boot.
+  const only = state.computers.length === 1 ? state.computers[0]?.id : undefined;
+  const owner = !scoped && only && (!previous || previous === only) ? only : undefined;
+  unassigned = owner ? {} : Object.fromEntries(legacy);
+  for (const { id } of state.computers) {
+    const texts = scoped ? textEntries(byComputer[id]) : owner === id ? legacy : [];
+    awayDrafts.set(id, Object.fromEntries(texts.map(([key, text]) => [key, { ...NO_DRAFT, text }])));
+  }
+  if (!scoped && legacy.length) saveDrafts();
+}
+
+export function setDraft(key: string, patch: Partial<Draft> | ((draft: Draft) => Partial<Draft>), computerId = state.computerId) {
+  if (!computerId) return;
+  const drafts = draftsOf(computerId);
+  if (!drafts) return;
+  const draft = drafts[key] ?? NO_DRAFT;
+  const change = typeof patch === "function" ? patch(draft) : patch;
+  const updated = { ...drafts, [key]: { ...draft, ...change } };
+  if (computerId === state.computerId) set({ drafts: updated });
+  else awayDrafts.set(computerId, updated);
+  if (change.sending !== undefined) return saveDrafts();
   clearTimeout(savingDrafts);
   savingDrafts = setTimeout(saveDrafts, 300);
 }
-
-let savingDrafts: ReturnType<typeof setTimeout> | undefined;
 
 /** What is typed outlives the app, once the typing pauses. Pictures are too heavy for that. */
 function saveDrafts() {
   clearTimeout(savingDrafts);
   savingDrafts = undefined;
-  const texts = Object.entries(state.drafts).flatMap(([key, draft]) => {
-    const text = [draft?.pendingText, draft?.text].filter(Boolean).join("\n\n");
-    return text ? [[key, text]] : [];
+  const computers = state.computers.flatMap(({ id }) => {
+    const texts = Object.entries(draftsOf(id) ?? {}).flatMap(([key, draft]) => {
+      const text = [draft?.pending?.text, draft?.text].filter(Boolean).join("\n\n");
+      return text ? [[key, text]] : [];
+    });
+    return texts.length ? [[id, Object.fromEntries(texts)]] : [];
   });
-  writeJson("drafts", Object.fromEntries(texts));
+  writeJson("drafts", { version: 2, computers: Object.fromEntries(computers), unassigned });
 }
 
 const attachmentsOf = (draft: Draft) => draft.pictures.map(({ name, mime, dataBase64 }) => ({ name, mime, dataBase64 }));
 
+type DraftSend = { computerId: string; from: DaemonClient | null; draft: Draft };
+
 /** Make room for a follow-up even while the computer is still creating a worktree. */
-function takeDraft(key: string) {
+function takeDraft(key: string): DraftSend | undefined {
   const draft = state.drafts[key];
-  if (!draft || draft.sending || (!draft.text.trim() && !draft.pictures.length)) return;
-  setDraft(key, { ...NO_DRAFT, sending: true, pendingText: draft.text, error: undefined });
-  return draft;
+  if (!state.computerId || !draft || draft.sending || (!draft.text.trim() && !draft.pictures.length)) return;
+  const send = { computerId: state.computerId, from: client, draft };
+  setDraft(key, { ...NO_DRAFT, sending: true, pending: draft, error: undefined });
+  return send;
 }
 
-function restoreDraft(key: string, draft: Draft, error: unknown) {
-  const since = state.drafts[key];
-  if (!since?.sending) return;
+function restoreDraft(key: string, { computerId, draft }: DraftSend, error: unknown) {
+  const since = draftsOf(computerId)?.[key];
+  if (since?.pending !== draft) return;
   setDraft(key, {
     text: [draft.text, since.text.trim()].filter(Boolean).join("\n\n"),
     pictures: [...draft.pictures, ...since.pictures],
-    sending: false, pendingText: undefined, error: errorText(error),
-  });
+    sending: false, pending: undefined, error: errorText(error),
+  }, computerId);
 }
 
-async function deliver(threadId: string, draft: Draft, delivery: SendDelivery) {
+async function deliver(threadId: string, send: DraftSend, delivery: SendDelivery) {
+  const { computerId, from, draft } = send;
   try {
-    await call("threads.send", { threadId, text: draft.text, attachments: attachmentsOf(draft), delivery }, 120_000);
-    if (state.drafts[threadId]?.sending) setDraft(threadId, { sending: false, pendingText: undefined });
+    if (!from || from !== client) throw new DaemonError("offline", "Connection closed");
+    // A confirmation can still settle the original draft while another computer is on screen.
+    await from.call("threads.send", { threadId, text: draft.text, attachments: attachmentsOf(draft), delivery }, 120_000);
+    if (draftsOf(computerId)?.[threadId]?.pending === draft) setDraft(threadId, { sending: false, pending: undefined }, computerId);
   } catch (error) {
-    restoreDraft(threadId, draft, error);
+    restoreDraft(threadId, send, error);
   }
 }
 
 /** Sends what is written in a thread. What could not leave is there again, before what was written since. */
 export async function sendDraft(threadId: string, delivery: SendDelivery) {
-  const draft = takeDraft(threadId);
-  if (draft) await deliver(threadId, draft, delivery);
+  const send = takeDraft(threadId);
+  if (send) await deliver(threadId, send, delivery);
 }
 
 /** Creates the thread, which then sends its first message. Null without a thread: the draft says why. */
 export async function startThread(): Promise<string | null> {
   const { next } = state;
   if (!next.providerId) return null;
-  const draft = takeDraft(NEW_DRAFT);
-  if (!draft) return null;
+  const send = takeDraft(NEW_DRAFT);
+  if (!send) return null;
+  const { draft, from } = send;
   const worktree = next.worktree && next.projectId !== null;
-  const release = client?.holdOpen();
+  const release = from?.holdOpen();
   try {
+    if (from !== client) throw new DaemonError("offline", "Connection closed");
     const thread = await call(
       "threads.create",
       {
@@ -721,12 +774,13 @@ export async function startThread(): Promise<string | null> {
       },
       120_000,
     );
+    if (from !== client || state.drafts[NEW_DRAFT]?.pending !== draft) throw new DaemonError("offline", "Connection closed");
     set((s) => ({ threads: latestFirst(upsert(s.threads, thread)), drafts: { ...s.drafts, [NEW_DRAFT]: undefined, [thread.id]: s.drafts[NEW_DRAFT] } }));
     saveDrafts();
-    void deliver(thread.id, draft, "auto");
+    void deliver(thread.id, send, "auto");
     return thread.id;
   } catch (error) {
-    restoreDraft(NEW_DRAFT, draft, error);
+    restoreDraft(NEW_DRAFT, send, error);
     return null;
   } finally {
     // Once sent, the pending request itself keeps the connection open.

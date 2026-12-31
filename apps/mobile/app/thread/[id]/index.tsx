@@ -172,6 +172,7 @@ export default function ThreadScreen() {
             </View>
           ) : (
             <Composer
+              key={computerId}
               draftKey={id}
               thread={thread}
               placeholder={t.mobile.placeholder}
