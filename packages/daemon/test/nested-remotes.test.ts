@@ -32,7 +32,8 @@ describe("a clone in a worktree, whose remote does not answer well", () => {
       run(made, "commit", "--quiet", "--allow-empty", "-m", "init");
     }
     worktree = await createWorktree({ repo, root: join(dir, "worktrees"), projectName: "p", threadId: "thr_abcdef", title: "work" });
-  });
+    // Many git processes: on a loaded machine they pass the 10 s a hook gets by default.
+  }, 60_000);
   afterEach(() => {
     vi.mocked(processes.spawnCommand).mockReset();
     rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
