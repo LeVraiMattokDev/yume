@@ -867,7 +867,7 @@ export const en = {
     auto: "Auto",
     defaultEffortHint: "Closest level per model",
     crossProvider: "Use all agents",
-    crossProviderHint: "Tells agents they may use any enabled provider. It guides them, it does not block.",
+    crossProviderHint: "Tells agents they may use any enabled provider. This is guidance only.",
     shareContext: "Share context on switch",
     shareContextHint: "A new agent gets the conversation so far",
     replySuggestions: "Suggest replies",
