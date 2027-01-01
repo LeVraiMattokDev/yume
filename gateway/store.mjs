@@ -103,12 +103,13 @@ function fileMaster(dir) {
 
 const SECRET_ATTRS = ["service", "ch.mattok.yume.vault", "username", "master", "target", "default"];
 
-function helperMaster(dir, fileFallback, env) {
-  const helper = helperPath(env);
-  if (!helper) return null;
+function helperMaster(dir, fileFallback, env, helper) {
+  const selected = helper === undefined ? helperPath(env) : helper;
+  if (!selected) return null;
+  const helperPathUsed = selected;
   const args = ["--dir", dir];
   if (fileFallback) args.push("--file-fallback");
-  const result = spawnSync(helper, args, { encoding: "utf8", timeout: 15000 });
+  const result = spawnSync(helperPathUsed, args, { encoding: "utf8", timeout: 15000 });
   if (result.stderr) process.stderr.write(result.stderr);
   if (result.status !== 0) {
     const detail = (result.stderr || "").trim();
@@ -159,9 +160,9 @@ export function wantsFileFallback({ selfTest = false, env = process.env } = {}) 
  * Linux prefers Secret Service. A 0600 file store is used only when fallback is
  * explicit, and never to mint a replacement key over existing vault data.
  */
-export function loadOrCreateMaster({ dir, fileFallback = false, env = process.env } = {}) {
+export function loadOrCreateMaster({ dir, fileFallback = false, env = process.env, helper } = {}) {
   lockVaultDir(dir);
-  const fromHelper = helperMaster(dir, fileFallback, env);
+  const fromHelper = helperMaster(dir, fileFallback, env, helper);
   if (fromHelper) return fromHelper;
   if (platform() === "win32" && !fileFallback) {
     throw new Error("Windows vault keys stay in Vault.ps1 (DPAPI).");

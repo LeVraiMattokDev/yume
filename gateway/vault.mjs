@@ -117,6 +117,7 @@ if (!selfTest) {
 
 const dir = vaultDir({ test: selfTest });
 lockVaultDir(dir);
+let validatedHelper;
 if (!selfTest) {
   try {
     const agentUid = agentUser ? uidOf(agentUser) : undefined;
@@ -132,8 +133,11 @@ if (!selfTest) {
     for (const name of ["vault.mjs", "main.mjs", "service.mjs", "store.mjs", "vault.html", "proxy-pipe.mjs", "yume-vault-key"]) {
       assertSafePath(join(here, name), agentUid, name, { optional: name === "yume-vault-key" });
     }
-    const helper = helperPath();
-    if (helper) assertSafePath(helper, agentUid, "yume-vault-key");
+    validatedHelper = helperPath();
+    if (validatedHelper) {
+      assertSafePath(validatedHelper, agentUid, "yume-vault-key");
+      walkParents(dirname(resolve(validatedHelper)), agentUid, "yume-vault-key", allowSticky);
+    }
   } catch (err) {
     console.error(err.message);
     process.exit(1);
@@ -160,6 +164,7 @@ async function boot() {
   const { master, backend } = loadOrCreateMaster({
     dir,
     fileFallback: wantsFileFallback({ selfTest, env: process.env }),
+    helper: selfTest ? undefined : validatedHelper ?? null,
   });
   const child = startProxy();
   const pipe = new ProxyPipe(child);

@@ -131,9 +131,27 @@ try {
     console.error("bootstrap exchange failed");
     process.exit(1);
   }
+  const badParent = temp("yume-vault-helper-parent-");
+  chmodSync(badParent, 0o770);
+  const badHelper = join(badParent, "yume-vault-key");
+  writeFileSync(badHelper, "#!/bin/sh\nexit 0\n", { mode: 0o700 });
+  chmodSync(badHelper, 0o700);
+  const rejected = await run([join(install, "vault.mjs"), "--allow-same-user"], {
+    DISPLAY: process.env.DISPLAY || ":99",
+    XDG_DATA_HOME: temp("yume-vault-xdg-"),
+    YUME_VAULT_FILE_FALLBACK: "1",
+    YUME_VAULT_TEST: "1",
+    YUME_VAULT_KEY_HELPER: badHelper,
+  });
+  const [rejectedCode] = await once(rejected.child, "exit");
+  if (rejectedCode === 0 || !/writable by group or others/.test(rejected.err)) {
+    console.error(rejected.out, rejected.err);
+    process.exit(1);
+  }
   process.stdout.write(self.out);
   console.log("Admin token stayed out of logs and opener arguments");
   console.log("Bootstrap form exchange, list, grant and revoke OK");
+  console.log("Group-writable helper parent directory rejected");
 } finally {
   for (const path of temps) rmSync(path, { recursive: true, force: true });
 }
