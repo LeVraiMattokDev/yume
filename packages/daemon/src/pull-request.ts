@@ -1,5 +1,5 @@
 import type { CheckState, PullRequest, PullRequestCheck, PullRequestReport, PullRequestReview, PullRequestState } from "@yume/protocol";
-import { remoteOf, repoAddress, runTool, type ThreadHistory } from "./git.ts";
+import { remoteOf, remotePushUrl, remoteUrl, repoAddress, runTool, type ThreadHistory } from "./git.ts";
 
 /** What `gh` says of a pull request, as far as Yume reads it. */
 interface GhPullRequest {
@@ -31,6 +31,12 @@ interface GhCheck {
   context?: string;
   state?: string;
   targetUrl?: string;
+  /** Present when `gh` includes it: a check run or a workflow run. */
+  id?: string | number;
+  databaseId?: string | number;
+  checkRunId?: string | number;
+  workflowRunId?: string | number;
+  runAttempt?: string | number;
 }
 
 interface GhCandidate {
@@ -80,18 +86,57 @@ export class PullRequests {
 async function readPullRequest(top: string, branch: string | null): Promise<PullRequestReport> {
   const remote = await remoteOf(top, branch);
   if (!remote) return { state: "no-remote" };
-  const address = repoAddress(remote.url);
-  if (!address || /gitlab|bitbucket/i.test(address.host)) return { state: "unsupported" };
+  const fetch = repoAddress(remote.url);
+  const head = repoAddress(await remotePushUrl(top, remote)) ?? fetch;
+  if (!head || /gitlab|bitbucket/i.test(head.host)) return { state: "unsupported" };
   if (!branch) return { state: "none" };
-  const repo = `${address.host}/${address.path}`;
-  // `=` keeps a branch that starts with a dash from being read as an option. `--repo` keeps gh from another remote or its default.
-  const listed = await gh(top, ["pr", "list", `--repo=${repo}`, `--head=${branch}`, "--state=all", "--limit=30", `--json=${LIST}`]);
+  const base = (await pullRequestBase(top, head, fetch)) ?? head;
+  const repo = `${base.host}/${base.path}`;
+  const headFilter = head.path.toLowerCase() === base.path.toLowerCase() && head.host.toLowerCase() === base.host.toLowerCase()
+    ? branch
+    : `${head.path.split("/")[0]}:${branch}`;
+  // `=` keeps a branch that starts with a dash from being read as an option. `--repo` is the repository that holds the pull request.
+  const listed = await gh(top, ["pr", "list", `--repo=${repo}`, `--head=${headFilter}`, "--state=all", "--limit=30", `--json=${LIST}`]);
   if ("report" in listed) return listed.report;
-  const number = pickPullRequest(listed.json as GhCandidate[], address.path);
+  const number = pickPullRequest(listed.json as GhCandidate[], head.path);
   if (number === null) return { state: "none" };
   const found = await gh(top, ["pr", "view", String(number), `--repo=${repo}`, `--json=${DETAILS}`]);
   if ("report" in found) return found.report;
   return { state: "found", pullRequest: toPullRequest(found.json as GhPullRequest) };
+}
+
+/** The repository that holds the pull request: the fetch URL when it differs from the push URL, else `upstream`, else the parent of a fork. */
+async function pullRequestBase(top: string, head: { host: string; path: string }, fetch: { host: string; path: string } | null) {
+  if (fetch && (fetch.host.toLowerCase() !== head.host.toLowerCase() || fetch.path.toLowerCase() !== head.path.toLowerCase()) && !/gitlab|bitbucket/i.test(fetch.host)) {
+    return fetch;
+  }
+  const upstream = await remoteOfName(top, "upstream");
+  const headName = head.path.split("/")[1]?.toLowerCase();
+  const upstreamName = upstream?.path.split("/")[1]?.toLowerCase();
+  // Same repository name, another owner: the usual fork layout. A different name is another project.
+  if (upstream && headName && upstreamName === headName && (upstream.host.toLowerCase() !== head.host.toLowerCase() || upstream.path.toLowerCase() !== head.path.toLowerCase())) {
+    return upstream;
+  }
+  return ghParent(top, head);
+}
+
+async function remoteOfName(top: string, name: string) {
+  const url = await remoteUrl(top, name);
+  return url ? repoAddress(url) : null;
+}
+
+/** Parent of a fork, when `gh` can say. Null when it cannot: the caller then queries the head repository. */
+async function ghParent(top: string, head: { host: string; path: string }) {
+  const result = await runTool("gh", ["repo", "view", `${head.host}/${head.path}`, "--json=parent"], top, GH_PATIENCE_MS);
+  if (!result || result.code !== 0) return null;
+  try {
+    const parent = (JSON.parse(result.stdout) as { parent?: { name?: string; owner?: { login?: string } } | null }).parent;
+    const owner = parent?.owner?.login;
+    const name = parent?.name;
+    return owner && name ? { host: head.host, path: `${owner}/${name}` } : null;
+  } catch {
+    return null;
+  }
 }
 
 async function gh(cwd: string, args: string[]): Promise<{ json: unknown } | { report: PullRequestReport }> {
@@ -170,28 +215,19 @@ function reviewOf({ reviewDecision, latestReviews }: GhPullRequest): PullRequest
 
 const ORDER: CheckState[] = ["failed", "running", "passed", "skipped"];
 
-/** What needs attention first. A check started again only counts for its last run. */
+/** What needs attention first. Only an authoritative identity collapses two entries into one. */
 export function toChecks(raw: GhCheck[]): PullRequestCheck[] {
   const unique: GhCheck[] = [];
   const seen = new Map<string, number>();
   raw.forEach((check, index) => {
-    const url = webUrl(check.detailsUrl ?? check.targetUrl);
-    const name = `${check.workflowName ?? ""}\0${check.name ?? check.context ?? ""}`;
-    // A page identifies a run of one named check. Two different checks that share a page stay distinct.
-    const key = url ? `url:${url}\0${name}` : `row:${index}`;
+    const key = checkIdentity(check) ?? `row:${index}`;
     const at = seen.get(key);
     if (at === undefined) {
       seen.set(key, unique.length);
       unique.push(check);
-    } else if ((time(check.startedAt) ?? 0) >= (time(unique[at]!.startedAt) ?? 0)) unique[at] = check;
+    } else unique[at] = laterOrWorse(unique[at]!, check);
   });
-  const kept: GhCheck[] = [];
-  for (const check of unique) {
-    const rival = kept.findIndex((other) => sameNamed(other, check) && rerun(other, check));
-    if (rival < 0) kept.push(check);
-    else if ((time(check.startedAt) ?? 0) >= (time(kept[rival]!.startedAt) ?? 0)) kept[rival] = check;
-  }
-  return kept
+  return unique
     .map((check): PullRequestCheck => {
       const from = time(check.startedAt);
       const to = time(check.completedAt);
@@ -207,16 +243,25 @@ export function toChecks(raw: GhCheck[]): PullRequestCheck[] {
     .sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state));
 }
 
-const sameNamed = (a: GhCheck, b: GhCheck) => (a.workflowName ?? "") === (b.workflowName ?? "") && (a.name ?? a.context ?? "") === (b.name ?? b.context ?? "");
+/** Check run id, workflow run and attempt, or a page of one named check. Null when none of those is known. */
+function checkIdentity(check: GhCheck): string | null {
+  const id = check.databaseId ?? check.checkRunId ?? check.id;
+  if (id !== undefined && id !== "") return `id:${id}`;
+  if (check.workflowRunId !== undefined && check.workflowRunId !== "") {
+    return `run:${check.workflowRunId}:${check.runAttempt ?? ""}:${check.workflowName ?? ""}\0${check.name ?? check.context ?? ""}`;
+  }
+  const url = webUrl(check.detailsUrl ?? check.targetUrl);
+  if (!url) return null;
+  return `url:${url}\0${check.workflowName ?? ""}\0${check.name ?? check.context ?? ""}`;
+}
 
-/** The later one started after the earlier one had finished: a second run, not a second check of the same name. */
-function rerun(a: GhCheck, b: GhCheck): boolean {
-  const aStart = time(a.startedAt);
-  const bStart = time(b.startedAt);
-  const aEnd = time(a.completedAt);
-  const bEnd = time(b.completedAt);
-  if (aStart === null || bStart === null) return false;
-  return (aEnd !== null && bStart >= aEnd) || (bEnd !== null && aStart >= bEnd);
+/** Same identity: a strictly later start is the same run updated; otherwise keep the worse verdict. */
+function laterOrWorse(kept: GhCheck, next: GhCheck): GhCheck {
+  const a = time(kept.startedAt) ?? 0;
+  const b = time(next.startedAt) ?? 0;
+  if (b > a) return next;
+  if (a > b) return kept;
+  return ORDER.indexOf(checkState(next)) < ORDER.indexOf(checkState(kept)) ? next : kept;
 }
 
 function checkState({ status, conclusion, state }: GhCheck): CheckState {

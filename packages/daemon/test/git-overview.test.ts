@@ -110,18 +110,30 @@ describe("parsing", () => {
     expect(checks.find((c) => c.name === "lint")).not.toHaveProperty("durationMs");
   });
 
-  it("only counts the last run of a check started again, and only opens web pages", () => {
-    const again = (startedAt: string, completedAt: string, conclusion: string, url: string) => ({
+  it("only opens web pages, and keeps sequential same-name jobs that have distinct pages", () => {
+    const job = (startedAt: string, completedAt: string, conclusion: string, url: string) => ({
       workflowName: "CI", name: "test", status: "COMPLETED", conclusion, startedAt, completedAt, detailsUrl: url,
     });
     const checks = toChecks([
-      again("2026-12-31T11:00:00Z", "2026-12-31T11:01:00Z", "SUCCESS", "https://github.com/acme/app/runs/2"),
-      again("2026-12-31T10:00:00Z", "2026-12-31T10:01:00Z", "FAILURE", "https://github.com/acme/app/runs/1"),
+      job("2026-12-31T11:00:00Z", "2026-12-31T11:01:00Z", "SUCCESS", "https://github.com/acme/app/runs/2"),
+      job("2026-12-31T10:00:00Z", "2026-12-31T10:01:00Z", "FAILURE", "https://github.com/acme/app/runs/1"),
     ]);
-    expect(checks).toEqual([{ name: "test", group: "CI", state: "passed", url: "https://github.com/acme/app/runs/2", durationMs: 60_000 }]);
+    expect(checks.map((c) => c.state)).toEqual(["failed", "passed"]);
     expect(toChecks([{ workflowName: "CI", name: "test", detailsUrl: "javascript:alert(1)" }])[0]).not.toHaveProperty("url");
     // The same name in another workflow is another check.
     expect(toChecks([{ workflowName: "CI", name: "test" }, { workflowName: "Nightly", name: "test" }])).toHaveLength(2);
+  });
+
+  it("keeps same-name checks that share a page and a start time, unless an id says they are one run", () => {
+    const same = {
+      workflowName: "CI", name: "test", status: "COMPLETED", detailsUrl: "https://github.com/acme/app/runs/1",
+      startedAt: "2026-12-31T10:00:00Z", completedAt: "2026-12-31T10:01:00Z",
+    };
+    expect(toChecks([{ ...same, conclusion: "FAILURE" }, { ...same, conclusion: "SUCCESS" }]).map((c) => c.state)).toEqual(["failed"]);
+    expect(toChecks([
+      { ...same, conclusion: "FAILURE", databaseId: 1 },
+      { ...same, conclusion: "SUCCESS", databaseId: 2 },
+    ])).toHaveLength(2);
   });
 
   it("keeps two checks of the same name when one failed and one passed", () => {
@@ -168,15 +180,16 @@ describe("over the WebSocket", () => {
   const pullRequest = (t: Thread, refresh = true) => client.call("git.pullRequestStatus", { threadId: t.id, refresh });
 
   /** A `gh` that notes what it is asked and answers what the test says. */
-  const fakeGh = (list: object[] | null, view: object = answer, fail?: { code: number; stderr: string }) => {
-    write(bin, "answers.json", JSON.stringify({ list, view, fail }));
+  const fakeGh = (list: object[] | null, view: object = answer, fail?: { code: number; stderr: string }, parent: object | null = null) => {
+    write(bin, "answers.json", JSON.stringify({ list, view, fail, parent }));
     write(bin, "asked.txt", "");
     write(bin, "gh.mjs", `
       import { appendFileSync, readFileSync } from "node:fs";
       const args = process.argv.slice(2);
-      const { list, view, fail } = JSON.parse(readFileSync(new URL("answers.json", import.meta.url), "utf8"));
+      const { list, view, fail, parent } = JSON.parse(readFileSync(new URL("answers.json", import.meta.url), "utf8"));
       appendFileSync(new URL("asked.txt", import.meta.url), JSON.stringify(args) + "\\n");
       if (fail) { process.stderr.write(fail.stderr); process.exit(fail.code); }
+      if (args[0] === "repo") { process.stdout.write(JSON.stringify({ parent })); process.exit(0); }
       process.stdout.write(JSON.stringify(args[1] === "list" ? list : view));
     `);
     if (windows) write(bin, "gh.cmd", `@"${process.execPath}" "%~dp0gh.mjs" %*\r\n`);
@@ -278,16 +291,17 @@ describe("over the WebSocket", () => {
     fakeGh([{ number: 42, state: "OPEN", headRepositoryOwner: { login: "acme" }, headRepository: { name: "app", nameWithOwner: "acme/app" } }]);
     const report = await pullRequest(t);
     expect(report).toMatchObject({ state: "found", pullRequest: { number: 42, title: answer.title, state: "open", review: null, checks: [] } });
-    const [list, view] = asked();
+    const list = asked().find((args) => args[0] === "pr" && args[1] === "list");
+    const view = asked().find((args) => args[0] === "pr" && args[1] === "view");
     expect(list).toContain(`--head=${branch}`);
     expect(list).toContain("--repo=github.com/acme/app");
     expect(view!.slice(0, 3)).toEqual(["pr", "view", "42"]);
     expect(view).toContain("--repo=github.com/acme/app");
     // Asked again at once, GitHub is left alone. A refresh goes back to it.
     await pullRequest(t, false);
-    expect(asked()).toHaveLength(2);
+    expect(asked().filter((args) => args[0] === "pr")).toHaveLength(2);
     await pullRequest(t, true);
-    expect(asked()).toHaveLength(4);
+    expect(asked().filter((args) => args[0] === "pr")).toHaveLength(4);
   });
 
   it("degrades without a remote, GitHub, a pull request, an account or a network", async () => {
@@ -360,12 +374,12 @@ describe("over the WebSocket", () => {
       { number: 42, state: "OPEN", headRepositoryOwner: { login: "acme" }, headRepository: { name: "app", nameWithOwner: "acme/app" } },
     ]);
     expect(await pullRequest(t)).toMatchObject({ state: "found", pullRequest: { number: 42 } });
-    expect(asked()[0]).toContain("--repo=github.com/acme/app");
+    expect(asked().find((args) => args[1] === "list")).toContain("--repo=github.com/acme/app");
     run(repo, "config", "branch.topic.remote", "upstream");
     fakeGh([{ number: 9, state: "OPEN", headRepositoryOwner: { login: "acme" }, headRepository: { name: "other", nameWithOwner: "acme/other" } }], { ...answer, number: 9, url: "https://github.com/acme/other/pull/9" });
     expect(await pullRequest(t)).toMatchObject({ state: "found", pullRequest: { number: 9 } });
-    expect(asked()[0]).toContain("--repo=github.com/acme/other");
-    expect(asked()[1]).toContain("--repo=github.com/acme/other");
+    expect(asked().find((args) => args[1] === "list")).toContain("--repo=github.com/acme/other");
+    expect(asked().find((args) => args[0] === "pr" && args[1] === "view")).toContain("--repo=github.com/acme/other");
   });
 
   it("lets two windows share one GitHub read", async () => {
@@ -378,15 +392,16 @@ describe("over the WebSocket", () => {
       const { list, view } = JSON.parse(readFileSync(new URL("answers.json", import.meta.url), "utf8"));
       appendFileSync(new URL("asked.txt", import.meta.url), JSON.stringify(args) + "\\n");
       await new Promise((r) => setTimeout(r, 200));
+      if (args[0] === "repo") { process.stdout.write(JSON.stringify({ parent: null })); process.exit(0); }
       process.stdout.write(JSON.stringify(args[1] === "list" ? list : view));
     `);
     const [a, b] = await Promise.all([pullRequest(t, true), pullRequest(t, true)]);
     expect(a).toMatchObject({ state: "found" });
     expect(b).toEqual(a);
-    expect(asked()).toHaveLength(2);
+    expect(asked().filter((args) => args[0] === "pr")).toHaveLength(2);
   });
 
-  it("reads a repository whose path has spaces, and passes a branch with spaces to gh as one argument", async () => {
+  it("reads a repository whose path has spaces, and passes the branch name to gh as one argument", async () => {
     expect(repo.includes(" ")).toBe(true);
     const t = await thread("worktree");
     expect(await overview(t)).toMatchObject({ branch: t.worktree!.branch, commits: [{ subject: "First" }] });
@@ -396,7 +411,82 @@ describe("over the WebSocket", () => {
     run(repo, "switch", "-qc", branch);
     fakeGh([{ number: 42, state: "OPEN", headRepositoryOwner: { login: "acme" }, headRepository: { name: "app", nameWithOwner: "acme/app" } }]);
     expect(await pullRequest(root)).toMatchObject({ state: "found", pullRequest: { number: 42 } });
-    expect(asked()[0]).toContain(`--head=${branch}`);
+    expect(asked().find((args) => args[1] === "list")).toContain(`--head=${branch}`);
+  });
+
+  it("keeps a monorepo project's committed files and patches inside that folder", async () => {
+    const folder = join(repo, "my app");
+    mkdirSync(folder);
+    write(folder, "inside.txt", "in\n");
+    write(repo, "outside.txt", "out\n");
+    commit(repo, "Both");
+    const { id: project } = await client.call("projects.create", { name: "App", path: folder });
+    const t = await client.call("threads.create", { projectId: project, providerId: "mock", workspace: "root", title: "Sub" });
+    run(repo, "update-ref", "refs/remotes/origin/main", "HEAD");
+    run(repo, "remote", "add", "origin", "https://github.com/acme/app.git");
+    run(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
+    run(repo, "switch", "-qc", "topic");
+    write(repo, "outside.txt", "only outside\n");
+    commit(repo, "Outside only");
+    expect((await client.call("git.branch", { threadId: t.id })).files ?? []).toEqual([]);
+    await expect(client.call("git.diff", { threadId: t.id, committed: true, path: "outside.txt" })).rejects.toThrow();
+
+    write(folder, "inside.txt", "changed\n");
+    commit(repo, "Inside");
+    expect((await client.call("git.branch", { threadId: t.id })).files?.map((f) => f.path)).toEqual(["my app/inside.txt"]);
+    await expect(client.call("git.diff", { threadId: t.id, committed: true, path: "my app/inside.txt", oldPath: "outside.txt" })).rejects.toThrow();
+    expect((await client.call("git.diff", { threadId: t.id, committed: true, path: "my app/inside.txt" })).diff).toContain("+changed");
+
+    run(repo, "mv", "outside.txt", "my app/moved-in.txt");
+    commit(repo, "Move in");
+    const movedIn = (await client.call("git.branch", { threadId: t.id })).files ?? [];
+    expect(movedIn.find((f) => f.path === "my app/moved-in.txt")).toMatchObject({ status: "added" });
+    expect(movedIn.find((f) => f.path === "my app/moved-in.txt")).not.toHaveProperty("oldPath");
+    await expect(client.call("git.diff", { threadId: t.id, committed: true, path: "my app/moved-in.txt", oldPath: "outside.txt" })).rejects.toThrow();
+
+    run(repo, "mv", "my app/inside.txt", "outside-again.txt");
+    commit(repo, "Move out");
+    const movedOut = (await client.call("git.branch", { threadId: t.id })).files ?? [];
+    expect(movedOut.find((f) => f.path === "my app/inside.txt")).toMatchObject({ status: "deleted" });
+    expect(movedOut.some((f) => f.path === "outside-again.txt")).toBe(false);
+  });
+
+  it("counts ahead with a literal pathspec when the project folder has brackets", async () => {
+    const folder = join(repo, "app [v1]");
+    mkdirSync(folder);
+    write(folder, "file.txt", "one\n");
+    commit(repo, "Brackets");
+    const { id: project } = await client.call("projects.create", { name: "Brackets", path: folder });
+    const t = await client.call("threads.create", { projectId: project, providerId: "mock", workspace: "root", title: "Brackets" });
+    run(repo, "update-ref", "refs/remotes/origin/main", "HEAD");
+    run(repo, "remote", "add", "origin", "https://github.com/acme/app.git");
+    run(repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
+    run(repo, "switch", "-qc", "topic");
+    write(folder, "file.txt", "two\n");
+    commit(repo, "Inside brackets");
+    expect(await overview(t)).toMatchObject({ base: { ahead: 1 }, commits: [{ subject: "Inside brackets" }] });
+  });
+
+  it("finds a fork's pull request on the upstream repository", async () => {
+    const t = await thread("root");
+    run(repo, "remote", "add", "origin", "https://github.com/me/app.git");
+    run(repo, "remote", "add", "upstream", "https://github.com/acme/app.git");
+    run(repo, "switch", "-qc", "topic");
+    fakeGh([{ number: 42, state: "OPEN", headRepositoryOwner: { login: "me" }, headRepository: { name: "app", nameWithOwner: "me/app" } }]);
+    expect(await pullRequest(t)).toMatchObject({ state: "found", pullRequest: { number: 42 } });
+    expect(asked().some((args) => args.includes("--repo=github.com/acme/app"))).toBe(true);
+    expect(asked().find((args) => args[1] === "list")).toContain("--head=me:topic");
+  });
+
+  it("uses the push URL as the head repository when fetch and push differ", async () => {
+    const t = await thread("root");
+    run(repo, "remote", "add", "origin", "https://github.com/acme/app.git");
+    run(repo, "remote", "set-url", "--push", "origin", "https://github.com/me/app.git");
+    run(repo, "switch", "-qc", "topic");
+    fakeGh([{ number: 42, state: "OPEN", headRepositoryOwner: { login: "me" }, headRepository: { name: "app", nameWithOwner: "me/app" } }]);
+    expect(await pullRequest(t)).toMatchObject({ state: "found", pullRequest: { number: 42 } });
+    expect(asked().find((args) => args[1] === "list")).toContain("--repo=github.com/acme/app");
+    expect(asked().find((args) => args[1] === "list")).toContain("--head=me:topic");
   });
 
   it.skipIf(windows)("degrades without the GitHub CLI", async () => {

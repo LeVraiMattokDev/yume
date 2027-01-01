@@ -861,7 +861,7 @@ async function worktreeBase(top: string, worktree: ThreadWorktree) {
 async function aheadBehind(top: string, baseHead: string, head: string, scope: string[] = []): Promise<{ ahead: number; behind: number } | null> {
   const shared = await git(top, ["merge-base", baseHead, head], { env: LOCAL_OBJECTS, allowFail: true });
   if (shared.code !== 0) return null;
-  const { stdout } = await git(top, ["rev-list", "--left-right", "--count", `${baseHead}...${head}`, "--", ...scope], { env: LOCAL_OBJECTS });
+  const { stdout } = await git(top, [LITERAL, "rev-list", "--left-right", "--count", `${baseHead}...${head}`, "--", ...scope], { env: LOCAL_OBJECTS });
   return parseLeftRight(stdout);
 }
 
@@ -883,6 +883,19 @@ export async function remoteOf(top: string, branch: string | null): Promise<{ na
   if (!name) return null;
   const url = await git(top, ["remote", "get-url", "--", name], { allowFail: true });
   return { name, url: url.stdout.trim() };
+}
+
+/** Where a push of this remote goes. Fetch and push URLs can differ. */
+export async function remotePushUrl(top: string, remote: { name: string; url: string }): Promise<string> {
+  if (!remote.name || remote.name === remote.url) return remote.url;
+  const pushed = await git(top, ["remote", "get-url", "--push", "--", remote.name], { allowFail: true });
+  return pushed.stdout.trim() || remote.url;
+}
+
+/** Fetch URL of a named remote, or null when that remote is missing. */
+export async function remoteUrl(top: string, name: string): Promise<string | null> {
+  const result = await git(top, ["remote", "get-url", "--", name], { allowFail: true });
+  return result.code === 0 ? result.stdout.trim() || null : null;
 }
 
 /** The default branch of the remote, for a thread that works in the project folder. Null when `branch` is that one. */
@@ -1342,14 +1355,33 @@ export async function gitRootBranch(project: string, thread: Thread) {
   }
   const tips = { head: history.head, baseHead: from.head };
   const ahead = await countAhead(history.top, tips);
-  const files = ahead ? scopedFiles(await changesSince(history.top, await forkPoint(history.top, tips), tips.head), history.scope) : [];
+  const files = ahead ? await scopedBranchFiles(history, await forkPoint(history.top, tips), tips.head) : [];
   return { ...tips, ahead, base: from.ref, branch: history.branch ?? "", files };
 }
 
-function scopedFiles<T extends { path: string; oldPath?: string }>(files: T[], scope: string[]): T[] {
+/** Files of a branch comparison that belong to the project. A rename across the boundary is an add or a delete here. */
+async function scopedBranchFiles(history: GitHistory, from: string, to: string): Promise<GitFileChange[]> {
+  const range = [from, to];
+  const read = async (option: string) => {
+    const r = await git(history.top, [LITERAL, ...DIFF, option, "-M", "-z", ...range, "--", ...history.scope], { env: LOCAL_OBJECTS });
+    return r.stdout;
+  };
+  const [names, counts] = await Promise.all([read("--name-status"), read("--numstat")]);
+  return clipToScope(parseChangedFiles(names, counts), history.scope);
+}
+
+function clipToScope(files: GitFileChange[], scope: string[]): GitFileChange[] {
   const prefix = scope[0];
   if (!prefix) return files;
-  return files.filter((file) => file.path.startsWith(prefix) || Boolean(file.oldPath?.startsWith(prefix)));
+  const kept: GitFileChange[] = [];
+  for (const file of files) {
+    const pathIn = file.path.startsWith(prefix);
+    const oldIn = file.oldPath ? file.oldPath.startsWith(prefix) : pathIn;
+    if (pathIn && oldIn) kept.push(file);
+    else if (pathIn) kept.push({ path: file.path, status: "added", staged: false, additions: file.additions, deletions: 0 });
+    else if (oldIn && file.oldPath) kept.push({ path: file.oldPath, status: "deleted", staged: false, additions: 0, deletions: file.deletions });
+  }
+  return kept;
 }
 
 /** Files changed by the commits of a worktree that its base branch does not have. */
@@ -1369,7 +1401,10 @@ export async function committedRootDiff(project: string, thread: Thread, path: s
   const from = history.head ? await defaultBase(history.top, history.branch) : null;
   if (!from || !history.head) throw new GitError("This branch has nothing to compare with.");
   const beforeCommit = await forkPoint(history.top, { head: history.head, baseHead: from.head });
-  const patch = await gitDiffBetween(history.top, path, beforeCommit, history.head, options);
+  const files = await scopedBranchFiles(history, beforeCommit, history.head);
+  const file = files.find((f) => f.path === path);
+  if (!file || (options?.oldPath !== undefined && file.oldPath !== options.oldPath)) throw new GitError("This file is not part of the branch.");
+  const patch = await gitDiffBetween(history.top, file.path, beforeCommit, history.head, { oldPath: file.oldPath, images: options?.images });
   return { ...patch, beforeCommit };
 }
 
