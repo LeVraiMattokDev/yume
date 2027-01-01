@@ -28,6 +28,8 @@ export function useLive<T>(scope: string | null, version: unknown, load: () => P
   const job = useRef<{ scope: string; busy: boolean; again: boolean } | null>(null);
   const latest = useRef(load);
   latest.current = load;
+  const enabledNow = useRef(enabled);
+  enabledNow.current = enabled;
   useEffect(() => {
     if (scope === null) {
       job.current = null;
@@ -48,7 +50,7 @@ export function useLive<T>(scope: string | null, version: unknown, load: () => P
         mine.busy = false;
         if (job.current !== mine) return;
         setRead(next);
-        if (mine.again) run();
+        if (queuedReadWanted(enabledNow.current, mine.again)) run();
       });
     };
     if (mine.busy) mine.again = true;
@@ -56,4 +58,9 @@ export function useLive<T>(scope: string | null, version: unknown, load: () => P
   }, [scope, version, enabled]);
   useEffect(() => () => { job.current = null; }, []);
   return (read?.scope === scope ? read : recall<T>(scope)) ?? {};
+}
+
+/** A queued re-read must not start after the window hid or the daemon disconnected. */
+export function queuedReadWanted(enabled: boolean, again: boolean): boolean {
+  return enabled && again;
 }

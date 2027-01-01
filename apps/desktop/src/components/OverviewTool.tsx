@@ -509,15 +509,17 @@ function FileDiff({ threadId, file, committed, status, head, baseHead }: { threa
     <div className="yume-unfold mx-2 my-1 overflow-hidden rounded-control border border-cloud-line">
       {!diff ? error ? <ReadError title={t.git.diffFailed} error={error} retry={() => setAgain((n) => n + 1)} /> : (
         <p role="status" className="px-3 py-2 text-xs text-ink-mute [animation:yume-fade_160ms_400ms_both]">{t.common.loading}</p>
-      ) : diff.binary ? (
-        <BinaryDiff diff={diff.diff} className="px-3 py-2 text-xs" read={() => call("git.diff", { threadId, path, oldPath, committed, images: true })} />
       ) : (
         <>
           {error && <div className="border-b border-cloud-line px-1"><Stale retry={() => setAgain((n) => n + 1)} /></div>}
-          <DiffView
-            diff={diff.diff} path={path} truncated={diff.truncated} maxHeight={DIFF_HEIGHT}
-            onReview={note && !error ? (rows) => note({ path, oldPath, committed, beforeCommit, lines: diffLines(rows) }) : undefined}
-          />
+          {diff.binary ? (
+            <BinaryDiff diff={diff.diff} className="px-3 py-2 text-xs" read={() => call("git.diff", { threadId, path, oldPath, committed, images: true })} />
+          ) : (
+            <DiffView
+              diff={diff.diff} path={path} truncated={diff.truncated} maxHeight={DIFF_HEIGHT}
+              onReview={note && !error ? (rows) => note({ path, oldPath, committed, beforeCommit, lines: diffLines(rows) }) : undefined}
+            />
+          )}
         </>
       )}
     </div>
