@@ -48,7 +48,7 @@ import { startLineup } from "../state/compare.ts";
 import { ARTIFACT_ICON } from "./ArtifactCard.tsx";
 import { BakuFace } from "./baku/BakuFace.tsx";
 import { COMPACT_EVENT } from "./ContextGauge.tsx";
-import { IconArchive, IconArtifact, IconBranch, IconCamera, IconClose, IconCompact, IconCompare, IconFile, IconFolder, IconGauge, IconGlobe, IconHome, IconMessage, IconPanel, IconPlug, IconPlus, IconSearch, IconSettings, IconSun, IconTerminal } from "./icons.tsx";
+import { IconArchive, IconArtifact, IconBranch, IconCamera, IconClose, IconCompact, IconCompare, IconFile, IconFolder, IconGauge, IconGlobe, IconHome, IconInfo, IconMessage, IconPanel, IconPlug, IconPlus, IconSearch, IconSettings, IconSun, IconTerminal } from "./icons.tsx";
 import { MessageHitRow } from "./MessageHitRow.tsx";
 import { RowMark } from "./SidebarRow.tsx";
 
@@ -203,6 +203,7 @@ function Panel({ mode, closing, compact, toggleSidebar }: { mode: Mode; closing:
       { id: "a:new", label: t.sidebar.newThread, keys: kbd("Mod+N"), icon: <IconPlus width={16} height={16} />, run: () => startNewThread(), boost: 40 },
       ...(folder ? [
         { id: "a:files", label: t.shortcuts.items.quickOpen, keys: kbd("Mod+P"), keywords: "quick open", icon: <IconFile width={16} height={16} />, keepOpen: true, run: openFilePalette },
+        { id: "a:overview", label: t.tools.overview, keys: kbd("Mod+Shift+O"), keywords: "pull request pr checks branch commits github", icon: <IconInfo width={16} height={16} />, run: () => openTool("overview", false) },
         { id: "a:git", label: t.tools.changes, keys: kbd("Mod+Shift+G"), keywords: "git diff", icon: <IconBranch width={16} height={16} />, run: () => openTool("git", false) },
         { id: "a:tree", label: t.tools.files, keys: kbd("Mod+Shift+E"), keywords: "explorer tree", icon: <IconFolder width={16} height={16} />, run: () => openTool("files", false) },
         { id: "a:browser", label: t.tools.browser, keys: kbd("Mod+Shift+B"), keywords: "web preview", icon: <IconGlobe width={16} height={16} />, run: () => openTool("browser", false) },

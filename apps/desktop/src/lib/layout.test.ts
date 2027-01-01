@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clampSidebarWidth, readSidebarWidth, saveSidebarWidth, SIDEBAR_DEFAULT, SIDEBAR_RAIL, sidebarLimit, toolsLimit } from "./layout.ts";
+import { clampSidebarWidth, readSidebarWidth, readToolsWidth, saveSidebarWidth, saveToolsWidth, SIDEBAR_DEFAULT, SIDEBAR_RAIL, sidebarLimit, TOOLS_DEFAULT, toolsLimit } from "./layout.ts";
 
 describe("sidebar width", () => {
   it("clamps to 220..420", () => {
@@ -21,6 +21,21 @@ describe("sidebar width", () => {
 
   it("uses the default when the browser blocks storage reads", () => {
     expect(readSidebarWidth({ getItem() { throw new Error("Storage blocked"); } })).toBe(SIDEBAR_DEFAULT);
+  });
+});
+
+describe("tools width", () => {
+  it("comes back as it was left, and as the default when nothing usable was saved", () => {
+    const data = new Map<string, string>();
+    const storage = { getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v) };
+    expect(readToolsWidth(storage)).toBe(TOOLS_DEFAULT);
+    saveToolsWidth(512, storage);
+    expect(readToolsWidth(storage)).toBe(512);
+    for (const bad of ["garbage", "0", "-40"]) {
+      data.set("yume.toolsWidth", bad);
+      expect(readToolsWidth(storage)).toBe(TOOLS_DEFAULT);
+    }
+    expect(readToolsWidth({ getItem() { throw new Error("Storage blocked"); } })).toBe(TOOLS_DEFAULT);
   });
 });
 

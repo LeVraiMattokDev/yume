@@ -5,6 +5,7 @@ import { useT } from "../i18n/index.ts";
 import { totalsOf } from "../lib/compare.ts";
 import type { ConnectionStatus } from "../lib/daemon-client.ts";
 import { openExternal } from "../lib/open-external.ts";
+import { useGitPolling } from "../lib/use-git-polling.ts";
 import { useCommitDraft } from "../lib/use-commit-draft.ts";
 import { askToSolve, call, isConflict, refreshGit, reopenThread, set, useApp } from "../state/store.ts";
 import { GitHistory } from "./GitHistory.tsx";
@@ -71,19 +72,7 @@ export function GitPanel({ thread }: { thread: Thread }) {
   const panel = useRef<HTMLDivElement>(null);
 
   // Poll only while Changes is on screen. Git events still refresh the tools badge in the store.
-  useEffect(() => {
-    if (history) return;
-    const refresh = () => {
-      if (document.visibilityState === "visible") void refreshGit(thread.id);
-    };
-    refresh();
-    const timer = setInterval(refresh, POLL_MS);
-    document.addEventListener("visibilitychange", refresh);
-    return () => {
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", refresh);
-    };
-  }, [thread.id, history]);
+  useGitPolling(thread.id, POLL_MS, !history);
 
   const files = status?.files ?? [];
   const { message, leftOut, picked, setMessage, toggle, setAll, forget } = useCommitDraft(thread.id, status?.branch, files);

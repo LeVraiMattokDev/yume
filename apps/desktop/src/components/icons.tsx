@@ -63,6 +63,12 @@ export const IconPlus = (p: P) => (
   </Icon>
 );
 
+export const IconMinus = (p: P) => (
+  <Icon {...p}>
+    <path d="M5.5 10h9" />
+  </Icon>
+);
+
 export const IconClose = (p: P) => (
   <Icon {...p}>
     <path d="m6.25 6.25 7.5 7.5M13.75 6.25l-7.5 7.5" />

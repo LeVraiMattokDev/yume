@@ -3,7 +3,7 @@ import { cx } from "@yume/ui";
 import type { Thread } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
 import { kbd } from "../lib/kbd.ts";
-import { TOOLS_MIN } from "../lib/layout.ts";
+import { readToolsWidth, saveToolsWidth, TOOLS_DEFAULT, TOOLS_MIN } from "../lib/layout.ts";
 import { usePanelWidth } from "../lib/panel-width.ts";
 import { useArtifacts } from "../state/artifacts.ts";
 import { openTool, set, togglePanel, useApp, type Tool } from "../state/store.ts";
@@ -11,11 +11,13 @@ import { ArtifactsTool } from "./ArtifactsTool.tsx";
 import { BrowserTool } from "./BrowserTool.tsx";
 import { FilesTool } from "./FilesTool.tsx";
 import { GitPanel } from "./GitPanel.tsx";
+import { OverviewTool } from "./OverviewTool.tsx";
 import { ReviewNotes } from "./ReviewNote.tsx";
-import { IconExpand, IconShrink, IconArtifact, IconClose, IconDiff, IconFolder, IconGlobe, IconTerminal } from "./icons.tsx";
+import { IconExpand, IconShrink, IconArtifact, IconClose, IconDiff, IconFolder, IconGlobe, IconInfo, IconTerminal } from "./icons.tsx";
 import { Segmented, type SegmentOption } from "./Segmented.tsx";
 
 const TABS = [
+  { id: "overview", Icon: IconInfo, keys: "Mod+Shift+O" },
   { id: "files", Icon: IconFolder, keys: "Mod+Shift+E" },
   { id: "browser", Icon: IconGlobe, keys: "Mod+Shift+B" },
   { id: "git", Icon: IconDiff, keys: "Mod+Shift+G" },
@@ -25,28 +27,8 @@ const TABS = [
 /** Tabs that show their name beside their icon. */
 type TabNames = "all" | "front" | "none";
 
-const WIDTH_KEY = "yume.toolsWidth";
-export const TOOLS_DEFAULT_WIDTH = 440;
-
-function readWidth(): number {
-  try {
-    const saved = Number(localStorage.getItem(WIDTH_KEY));
-    return Number.isFinite(saved) && saved > 0 ? saved : TOOLS_DEFAULT_WIDTH;
-  } catch {
-    return TOOLS_DEFAULT_WIDTH;
-  }
-}
-
-function saveWidth(width: number) {
-  try {
-    localStorage.setItem(WIDTH_KEY, String(width));
-  } catch {
-    // Storage unavailable: width not remembered.
-  }
-}
-
 /**
- * The tools column at the right of a thread: files, browser and changes behind one tab bar,
+ * The tools column at the right of a thread: overview, files, browser and changes behind one tab bar,
  * with the terminal one click away. Its left edge resizes it (drag, or arrow keys when focused).
  * Files, browser and artifacts stay mounted once opened, so a page or an open folder survives a tab switch.
  */
@@ -61,8 +43,8 @@ export function ToolsPanel({ thread, maxWidth }: { thread: Thread; maxWidth: num
   // The window owns approvals only while this panel hides the conversation.
   useLayoutEffect(() => () => set({ reviewThreadId: null }), [thread.id, tool, terminalOpen]);
   const { width: shown, dragging, separator } = usePanelWidth({
-    side: "right", read: readWidth, save: saveWidth,
-    min: TOOLS_MIN, max: maxWidth, defaultWidth: TOOLS_DEFAULT_WIDTH,
+    side: "right", read: readToolsWidth, save: saveToolsWidth,
+    min: TOOLS_MIN, max: maxWidth, defaultWidth: TOOLS_DEFAULT,
   });
 
   useEffect(() => setVisited((v) => (v.has(tool) ? v : new Set(v).add(tool))), [tool]);
@@ -164,7 +146,12 @@ export function ToolsPanel({ thread, maxWidth }: { thread: Thread; maxWidth: num
                 <BrowserTool key={thread.projectId} projectId={thread.projectId} />
               </div>
             )}
-            {/* Changes poll Git while shown: mounted only in front. */}
+            {/* Overview and Changes poll Git while shown: mounted only in front. */}
+            {tool === "overview" && (
+              <div className="yume-tool-in absolute inset-0">
+                <OverviewTool key={thread.id} thread={thread} />
+              </div>
+            )}
             {tool === "git" && (
               <div className="yume-tool-in absolute inset-0">
                 <GitPanel key={thread.id} thread={thread} />

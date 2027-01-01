@@ -214,10 +214,32 @@ describe("Tools panel", () => {
     expect(store.getState().tool).toBe("git");
   });
 
-  it("starts closed on Files on a fresh device", async () => {
+  it("starts closed on the Overview on a fresh device", async () => {
     const { store } = await startFresh();
     expect(store.getState().panels).toEqual({ tools: false, terminal: false });
-    expect(store.getState().tool).toBe("files");
+    expect(store.getState().tool).toBe("overview");
+  });
+
+  it("comes back open on the same tab after a restart", async () => {
+    const restart = ({ data }: { data: Map<string, string> }) =>
+      startFresh(Object.fromEntries(["yume.panels", "yume.tool"].map((key) => [key, JSON.parse(data.get(key)!)])));
+    const first = await startFresh();
+    first.store.openTool("browser", false);
+    const second = await restart(first);
+    expect(second.store.getState()).toMatchObject({ tool: "browser", panels: { tools: true } });
+    second.store.openTool("overview", false);
+    second.store.togglePanel("tools");
+    expect((await restart(second)).store.getState()).toMatchObject({ tool: "overview", panels: { tools: false } });
+  });
+
+  it("opens the history of Changes on a commit picked in the Overview", async () => {
+    const { store, connect } = await startFresh();
+    await connect();
+    store.set({ activeThreadId: "a" });
+    store.openTool("overview", false);
+    const commit = { hash: "f".repeat(40), author: "Ada", subject: "feat: one", timestamp: 1 };
+    store.showCommit("a", commit);
+    expect(store.getState()).toMatchObject({ tool: "git", panels: { tools: true }, gitHistoryThreadId: "a", gitHistoryCommit: commit });
   });
 
   it("toggles from the shortcut, switches from the tab bar", async () => {

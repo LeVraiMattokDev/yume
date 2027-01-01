@@ -24,6 +24,7 @@ import {
   type DaemonInfo,
   type DesignKind,
   type ExecutionMode,
+  type GitLogEntry,
   type GitStatus,
   type McpServerInfo,
   type McpToolInfo,
@@ -151,6 +152,8 @@ export interface AppState {
   tool: Tool;
   /** History temporarily replaces the live diff for the thread on screen. */
   gitHistoryThreadId: string | null;
+  /** Commit the history opens on, picked outside of it. Taken by the history as it opens. */
+  gitHistoryCommit: GitLogEntry | null;
   git: Record<string, GitStatus | undefined>;
   gitErrors: Record<string, string | undefined>;
   /** File shown in the diff viewer, per thread. `committed`: what the commits did to it, not what changed since. */
@@ -234,8 +237,8 @@ export interface JustArchived {
 
 export type MessageJump = Pick<MessageHit, "threadId" | "messageId" | "match">;
 
-export type Tool = "files" | "browser" | "git" | "artifacts";
-export const TOOLS: Tool[] = ["files", "browser", "git", "artifacts"];
+export type Tool = "overview" | "files" | "browser" | "git" | "artifacts";
+export const TOOLS: Tool[] = ["overview", "files", "browser", "git", "artifacts"];
 
 const initial: AppState = {
   boot: "resolving",
@@ -271,6 +274,7 @@ const initial: AppState = {
   panels: readPanels(),
   tool: readTool(),
   gitHistoryThreadId: null,
+  gitHistoryCommit: null,
   git: {},
   gitErrors: {},
   diffFile: {},
@@ -379,7 +383,7 @@ function readTool(): Tool {
   const saved = readJson<unknown>("yume.tool", null);
   if (TOOLS.includes(saved as Tool)) return saved as Tool;
   // Someone who had the Git panel open finds it again.
-  return readJson<{ git?: unknown }>("yume.panels", {}).git === true ? "git" : "files";
+  return readJson<{ git?: unknown }>("yume.panels", {}).git === true ? "git" : "overview";
 }
 
 export function writeJson(key: string, value: unknown) {
@@ -400,6 +404,7 @@ export function set(patch: Partial<AppState> | ((s: AppState) => Partial<AppStat
   // Leaving the Changes tool or its thread ends the visit, even if the user later returns.
   if (state.gitHistoryThreadId && (state.gitHistoryThreadId !== state.activeThreadId || state.tool !== "git" || !state.panels.tools)) {
     state.gitHistoryThreadId = null;
+    state.gitHistoryCommit = null;
   }
   for (const l of listeners) l();
 }
@@ -2064,6 +2069,12 @@ export function openTool(tool: Tool, toggle = true) {
   // An explicit Changes action always leads to the worktree, even on the selected tab.
   set({ tool, gitHistoryThreadId: null });
   togglePanel("tools", true);
+}
+
+/** Shows a commit of the thread on screen in the history of Changes. */
+export function showCommit(threadId: string, commit: GitLogEntry) {
+  openTool("git", false);
+  set({ gitHistoryThreadId: threadId, gitHistoryCommit: commit });
 }
 
 /** Shows a file of the thread on screen in the Files tool, at a line of it. */

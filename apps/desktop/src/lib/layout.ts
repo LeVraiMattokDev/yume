@@ -43,6 +43,27 @@ export function saveSidebarWidth(width: number, storage: Pick<Storage, "setItem"
   }
 }
 
+const TOOLS_KEY = "yume.toolsWidth";
+export const TOOLS_DEFAULT = 440;
+
+/** Width of the tools column. What does not fit the window is cut on screen only. */
+export function readToolsWidth(storage: Pick<Storage, "getItem"> | null = safeStorage()): number {
+  try {
+    const saved = Number(storage?.getItem(TOOLS_KEY));
+    return Number.isFinite(saved) && saved > 0 ? saved : TOOLS_DEFAULT;
+  } catch {
+    return TOOLS_DEFAULT;
+  }
+}
+
+export function saveToolsWidth(width: number, storage: Pick<Storage, "setItem"> | null = safeStorage()) {
+  try {
+    storage?.setItem(TOOLS_KEY, String(width));
+  } catch {
+    // storage unavailable: width not remembered
+  }
+}
+
 function safeStorage(): Storage | null {
   try {
     return typeof localStorage === "undefined" ? null : localStorage;

@@ -5,7 +5,7 @@ import { copyText } from "../lib/clipboard.ts";
 import { formatMoment, relativeTime } from "../lib/format.ts";
 import { findCommits } from "../lib/git-history.ts";
 import { isComposing } from "../lib/shortcuts.ts";
-import { attempt, call } from "../state/store.ts";
+import { attempt, call, getState, set } from "../state/store.ts";
 import { GitReview, IconButton, ReadError } from "./GitReview.tsx";
 import { IconBack, IconCheck, IconCopy, IconRefresh, IconSearch } from "./icons.tsx";
 
@@ -74,7 +74,8 @@ export function GitHistory({ threadId, onClose }: { threadId: string; onClose: (
   const t = useT();
   const { data, error, refresh } = useHistoryRead(useCallback(() => call("git.log", { threadId }), [threadId]));
   const [query, setQuery] = useState("");
-  const [selected, select] = useState<GitLogEntry>();
+  const [selected, select] = useState(() => getState().gitHistoryCommit ?? undefined);
+  useEffect(() => set({ gitHistoryCommit: null }), []);
   const matches = useMemo(() => findCommits(data ?? [], query), [data, query]);
   const search = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLOListElement>(null);
