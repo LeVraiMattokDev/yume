@@ -4,7 +4,8 @@ import { existsSync, mkdirSync, mkdtempSync, rmdirSync, rmSync, writeFileSync } 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { writeLine } from "./writing.ts";
-import { BACKGROUND_COMPACT_AT, contextLimit, effectiveEffort, titleFrom } from "@yume/protocol";
+import { agentNote } from "./agent-note.ts";
+import { BACKGROUND_COMPACT_AT, DEFAULT_MODEL_RULES, contextLimit, effectiveEffort, titleFrom } from "@yume/protocol";
 import type {
   AgentSession,
   CompactOutcome,
@@ -21,6 +22,7 @@ import type {
   ReturnedFile,
   SendDelivery,
   SendResult,
+  Settings,
   Thread,
   ThreadUsage,
   ToolCategory,
@@ -40,7 +42,7 @@ import { describeReading } from "./mcp/describe.ts";
 import { agentServers } from "./mcp/names.ts";
 import { prettyModelId } from "./providers/models.ts";
 import { turnShare } from "./providers/tokens.ts";
-import type { ApprovalDecision, ApprovalRequest, ProviderEvent, SharedContext, StoredAttachment, YumeMcpAccess } from "./providers/types.ts";
+import type { ApprovalDecision, ApprovalRequest, ProviderAdapter, ProviderEvent, SharedContext, StoredAttachment, YumeMcpAccess } from "./providers/types.ts";
 import { ReplySaver } from "./reply-saver.ts";
 import { newId, type Store } from "./store.ts";
 import type { SendReceipt } from "./send-receipts.ts";
@@ -82,6 +84,8 @@ export interface TurnRunnerOptions {
   dataDir: string;
   /** Access to Yume's MCP server for a given thread (null if disabled). */
   yumeMcp?: (threadId: string) => YumeMcpAccess | null;
+  /** Settings > Use all agents, and the model rules. Absent: agents get no note about the other providers. */
+  providerSettings?: () => Pick<Settings, "crossProvider" | "modelRules">;
   /** Settings > Share context when switching agent (default: on). */
   shareContext?: () => boolean;
   /** Settings > Compact in the background (default: off here, on in the settings). */
@@ -130,6 +134,9 @@ interface QueueEntry extends QueuedMessage {
   origin?: MessageOrigin;
   position: number;
 }
+
+/** Tells one version of a note or a brief from another, in the thread's session. */
+const markOf = (text: string) => createHash("sha256").update(text).digest("base64url").slice(0, 16);
 
 const describeFile = ({ name, mime, size }: StoredAttachment) => ({ name, mime, size });
 
@@ -760,7 +767,7 @@ export class TurnRunner {
           break;
         case "compaction":
           e = this.recordCompaction(threadId, thread.providerId, e);
-          if (e.status === "done") briefed = null;
+          if (e.status === "done") briefed = noted = null;
           break;
       }
       assembler.apply(e);
@@ -784,11 +791,22 @@ export class TurnRunner {
       }
     };
 
+    // The note about the other providers: for a session that does not have this version of it.
+    let instructions: string | null = null;
+    let noted: string | null = null;
+    const note = (fresh: boolean, carried: boolean): string | null => {
+      if (!instructions) return null;
+      const mark = markOf(instructions);
+      if (!fresh && thread.sessions?.[thread.providerId]?.note === mark) return null;
+      noted = mark;
+      return fresh && carried ? null : `${instructions}\n\n`;
+    };
+
     // The brief of a Baku: for a new session, one that has an older version of it, or one that was compacted since.
     let briefed: string | null = null;
     const brief = (fresh: boolean): string | null => {
       const wanted = this.baku?.brief(thread) ?? null;
-      const mark = wanted && createHash("sha256").update(wanted).digest("base64url").slice(0, 16);
+      const mark = wanted && markOf(wanted);
       if (!mark || (!fresh && thread.sessions?.[thread.providerId]?.brief === mark)) return null;
       briefed = mark;
       return wanted;
@@ -813,8 +831,13 @@ export class TurnRunner {
         await this.markOlderWorktree(threadId);
       }
       // After the setup: a rewind must not undo it.
-      const [, efforts] = await Promise.all([this.checkpoint(thread, turnId), this.providers.efforts(thread.providerId, thread.model).catch(() => undefined)]);
+      const [, efforts, found] = await Promise.all([
+        this.checkpoint(thread, turnId),
+        this.providers.efforts(thread.providerId, thread.model).catch(() => undefined),
+        this.noteFor(thread, adapter, yumeMcp !== null),
+      ]);
       if (ctrl.signal.aborted) return;
+      instructions = found;
       await adapter.runTurn({
         threadId,
         turnId,
@@ -827,6 +850,8 @@ export class TurnRunner {
         effort: effectiveEffort(thread.effort, efforts),
         sessionId: thread.providerSessionId,
         confined,
+        instructions,
+        note,
         brief,
         context,
         // Each provider decides what it can inject (ACP detected on the fly, CLIs without MCP, ...).
@@ -894,7 +919,7 @@ export class TurnRunner {
         const own = latest?.sessions?.[thread.providerId];
         if (latest && own && contextState === "given") {
           const last = this.store.lastMessage(threadId);
-          const session = { ...own, seenMessageId: last?.id ?? null, ...(briefed ? { brief: briefed } : {}) };
+          const session = { ...own, seenMessageId: last?.id ?? null, ...(briefed ? { brief: briefed } : {}), ...(noted ? { note: noted } : {}) };
           this.store.updateThread(threadId, { sessions: { ...latest.sessions, [thread.providerId]: session } });
         }
         this.bus.publish({ type: "git.changed", threadId });
@@ -912,6 +937,38 @@ export class TurnRunner {
       }).catch(() => {});
     }
     return { turnId, messageId: assistant.id };
+  }
+
+  /** The note about the other providers that the thread's next turn goes with. */
+  async agentNote(threadId: string): Promise<string | null> {
+    const thread = this.store.getThread(threadId);
+    if (!thread) throw new RpcError("not_found", "Thread not found");
+    const adapter = this.providers.get(thread.providerId);
+    return adapter ? this.noteFor(thread, adapter, Boolean(this.opts.yumeMcp?.(threadId))) : null;
+  }
+
+  /** Null for a Baku, and for an agent that cannot reach Yume's tools: it could not act on it. Never fails a turn. */
+  private async noteFor(thread: Thread, adapter: ProviderAdapter, yumeTools: boolean): Promise<string | null> {
+    const settings = this.opts.providerSettings?.();
+    if (!settings || thread.bakuId || !yumeTools) return null;
+    try {
+      const providers = await this.providers.list();
+      // Read after the list: detection says whether this CLI takes MCP servers.
+      if (!adapter.descriptor.capabilities.mcp) return null;
+      const project = this.store.getProject(thread.projectId);
+      return agentNote({
+        providers,
+        own: thread.providerId,
+        // Either one restricts.
+        allowed: settings.crossProvider !== false && thread.crossProvider !== false,
+        rules: settings.modelRules ?? DEFAULT_MODEL_RULES,
+        projectId: project && !project.scratch ? project.id : null,
+        worktree: thread.worktree !== null,
+      });
+    } catch (err) {
+      console.error(`[turns] agent note for ${thread.id}`, err);
+      return null;
+    }
   }
 
   /**
@@ -962,6 +1019,8 @@ export class TurnRunner {
       this.publishThread(compacting);
       if (thread.worktree) await worktreeTop(this.store.getProject(thread.projectId)!.path, thread.worktree);
       const efforts = await this.providers.efforts(thread.providerId, thread.model).catch(() => undefined);
+      // A compacted Claude Code session records its system prompt again: with the note.
+      const instructions = await this.noteFor(thread, adapter, yumeMcp !== null);
       if (ctrl.signal.aborted) return "cancelled";
       await adapter.runTurn({
         threadId,
@@ -969,6 +1028,7 @@ export class TurnRunner {
         cwd,
         prompt: "",
         compact: true,
+        instructions,
         model: thread.model,
         mode: thread.mode,
         effort: effectiveEffort(thread.effort, efforts),
@@ -1067,8 +1127,8 @@ export class TurnRunner {
     if (e.status === "running" && turn) turn.sizeBefore = this.store.getThread(threadId)?.sessions?.[providerId]?.context?.usedTokens;
     if (e.status !== "done") return e;
     const before = e.beforeTokens ?? turn?.sizeBefore;
-    // The summary may have lost the brief of a Baku: it goes with the next message.
-    this.updateSession(threadId, providerId, { brief: undefined });
+    // The summary may have lost the note, or the brief of a Baku: they go with the next message.
+    this.updateSession(threadId, providerId, { brief: undefined, note: undefined });
     if (e.afterTokens !== undefined) this.recordContext(threadId, providerId, { usedTokens: e.afterTokens });
     return { ...e, beforeTokens: before };
   }

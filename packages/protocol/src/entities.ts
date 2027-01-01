@@ -76,6 +76,8 @@ export interface Thread {
   mode: ExecutionMode;
   /** Reasoning effort chosen for the thread; null: the agent's own setting. See `effectiveEffort`. */
   effort: string | null;
+  /** False: the user keeps this thread's agent to its own provider. Absent (older daemon): true. */
+  crossProvider?: boolean;
   /** Directory where the agent works: project root or the thread's worktree. */
   cwd: string;
   worktree: ThreadWorktree | null;
@@ -107,6 +109,8 @@ export interface AgentSession {
   sessionId: string;
   /** Last message of the thread this session has seen; null: none yet (session opened this turn). */
   seenMessageId: string | null;
+  /** Mark of the last note about the other providers this session was given (see the daemon's agent-note.ts). */
+  note?: string;
   /** What its context window holds; absent until the agent reports it. */
   context?: ContextUsage;
   /** Running totals of the whole session, from agents that report those instead of each turn (Claude Code). */
@@ -396,6 +400,10 @@ export interface Settings {
   /** Compact a nearly full context between turns, for the agents that can (`capabilities.compact`). */
   replySuggestions?: boolean;
   autoCompact: boolean;
+  /** Tell agents they may use every enabled provider, unless the user says otherwise. Absent (older daemon): unknown. */
+  crossProvider?: boolean;
+  /** Which models an agent may pick on a provider, for cost. Overrides the note given to agents. */
+  modelRules?: ModelRule[];
   /** Models pinned under Favorites in the picker, in order. */
   favoriteModels: FavoriteModel[];
   /** Beta: bots with their own browser. Off: hidden, and their routines wait. */
@@ -403,6 +411,15 @@ export interface Settings {
   /** Prompts to reuse, offered by "/" in the composer, in order. */
   prompts: SavedPrompt[];
 }
+
+/** Only models whose id or label contains one of `allow` (case ignored). An empty list rules the provider out. */
+export interface ModelRule {
+  providerId: ProviderId;
+  allow: string[];
+}
+
+/** Cursor bills other labs' models on top of its plan: agents only pick its Grok and Composer ones. */
+export const DEFAULT_MODEL_RULES: ModelRule[] = [{ providerId: "cursor", allow: ["grok", "composer"] }];
 
 export interface SavedPrompt {
   id: string;

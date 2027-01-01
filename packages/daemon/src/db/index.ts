@@ -227,6 +227,10 @@ export const MIGRATIONS: string[] = [
     PRIMARY KEY (thread_id, request_id)
   ) WITHOUT ROWID;
   `,
+  // v14: a thread whose agent the user keeps to its own provider.
+  `
+  ALTER TABLE threads ADD COLUMN cross_provider INTEGER NOT NULL DEFAULT 1;
+  `,
 ];
 
 export function openDb(path: string): { db: Db; sqlite: Database.Database } {

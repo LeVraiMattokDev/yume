@@ -63,6 +63,8 @@ export abstract class CliProvider implements ProviderAdapter {
   /** Version command arguments (some CLIs have no `--version`). */
   protected versionArgs = ["--version"];
 
+  /** `buildInvocation` puts `ctx.instructions` in the system prompt. */
+  protected readonly carriesInstructions: boolean = false;
   /** The headless CLI only reads its prompt as an argument, whatever the process mode (Cursor). */
   protected readonly promptAlwaysInArgs: boolean = false;
 
@@ -127,7 +129,7 @@ export abstract class CliProvider implements ProviderAdapter {
     if (ctx.confined && this.acp) throw new Error(`This version of ${this.descriptor.label} cannot drive a Baku: update it.`);
     const promptInArgs = this.processMode === "pty";
     // A headless session is never resumed silently: no session id means a new one.
-    const prompt = withContext(ctx, !ctx.sessionId, promptInArgs || this.promptAlwaysInArgs);
+    const prompt = withContext(ctx, !ctx.sessionId, promptInArgs || this.promptAlwaysInArgs, this.carriesInstructions);
     const inv = await this.buildInvocation({ ...ctx, prompt }, promptInArgs);
     const parser = this.createParser(ctx);
     let sawError: string | null = null;

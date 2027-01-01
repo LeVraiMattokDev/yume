@@ -49,9 +49,9 @@ async function playTurn(turnId, params) {
   notify("item/reasoning/summaryTextDelta", { ...base, itemId: "r-1", delta: "Thinking.", summaryIndex: 0 });
   notify("item/completed", { ...base, item: { type: "agentMessage", id: "m-1", text: "Commentary.", phase: "commentary" } });
   const servers = Object.keys(thread.config ?? {}).map((k) => k.replace("mcp_servers.", "")).join(",");
-  const reply = `policy=${thread.approvalPolicy} sandbox=${thread.sandbox} model=${thread.model ?? "-"} mcp=${servers} cmd=${cmdDecision} file=${fileDecision} images=${images} resumed=${resumed} effort=${params.effort ?? "-"}`;
+  const reply = `policy=${thread.approvalPolicy} sandbox=${thread.sandbox} model=${thread.model ?? "-"} mcp=${servers} cmd=${cmdDecision} file=${fileDecision} images=${images} resumed=${resumed} effort=${params.effort ?? "-"}${thread.developerInstructions ? ` developer=[${thread.developerInstructions}]` : ""}${text.startsWith("<yume_note>") ? ` input=[${text}]` : ""}`;
   notify("item/started", { ...base, item: { type: "agentMessage", id: "m-2", text: "" } });
-  for (const part of reply.match(/.{1,20}/g)) notify("item/agentMessage/delta", { ...base, itemId: "m-2", delta: part });
+  for (const part of reply.match(/[\s\S]{1,20}/g)) notify("item/agentMessage/delta", { ...base, itemId: "m-2", delta: part });
   notify("item/completed", { ...base, item: { type: "agentMessage", id: "m-2", text: reply } });
   notify("thread/tokenUsage/updated", { ...base, tokenUsage: { total: {}, last: { inputTokens: 120, outputTokens: 7 } } });
   notify("thread/tokenUsage/updated", { ...base, tokenUsage: { total: {}, last: { inputTokens: 150, outputTokens: 5 } } });
@@ -77,6 +77,8 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       resumed = true;
       thread = { ...params, id: params.threadId };
       return send({ id, result: { thread: { id: thread.id }, model: params.model ?? "fake-codex" } });
+    case "config/read":
+      return send({ id, result: { config: { developer_instructions: "Be brief." } } });
     case "thread/start":
       thread = { ...params, id: "thr-new" };
       return send({ id, result: { thread: { id: thread.id }, model: params.model ?? "fake-codex" } });

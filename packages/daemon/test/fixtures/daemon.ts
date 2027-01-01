@@ -38,10 +38,12 @@ export interface DaemonOptions {
   pushFetch?: typeof fetch;
   tunnelOptions?: Pick<TunnelOptions, "spawn" | "installed" | "nameExists">;
   heartbeatMs?: number;
+  /** Agents get the note about the other providers, as in main.ts. */
+  providerNote?: boolean;
 }
 
 /** A whole daemon on a free port with the demo agent, wired as in main.ts. */
-export async function startDaemon({ webDir = null, serveStatus, pushFetch = async () => Response.json({}), tunnelOptions, heartbeatMs }: DaemonOptions = {}) {
+export async function startDaemon({ webDir = null, serveStatus, pushFetch = async () => Response.json({}), tunnelOptions, heartbeatMs, providerNote }: DaemonOptions = {}) {
   const dir = mkdtempSync(join(tmpdir(), "yume-daemon-"));
   // Never the app of the repository: whether it is built must not change a test.
   const config = { ...loadConfig(["--port", "0", "--data-dir", dir], { YUME_TOKEN: TOKEN } as NodeJS.ProcessEnv), webDir };
@@ -56,6 +58,8 @@ export async function startDaemon({ webDir = null, serveStatus, pushFetch = asyn
   let port = 0;
   const turns = new TurnRunner(store, providers, bus, {
     dataDir: dir,
+    // Off unless a test is about it: it waits for every CLI of the machine to answer.
+    ...(providerNote ? { providerSettings: () => settings.get() } : {}),
     yumeMcp: (threadId) => ({
       url: `http://127.0.0.1:${port}/mcp`,
       token: TOKEN,

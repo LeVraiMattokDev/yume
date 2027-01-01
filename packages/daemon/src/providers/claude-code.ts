@@ -67,6 +67,8 @@ export class ClaudeCodeProvider extends CliProvider {
     return mergeAliases(models);
   }
 
+  protected override readonly carriesInstructions = true;
+
   protected buildInvocation(ctx: TurnContext, promptInArgs: boolean): Invocation {
     const args = ["-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages"];
     if (!promptInArgs) args.push("--input-format", "stream-json");
@@ -89,6 +91,8 @@ export class ClaudeCodeProvider extends CliProvider {
     }
     if (ctx.model) args.push("--model", ctx.model);
     if (ctx.effort) args.push("--effort", ctx.effort);
+    // One line on Windows: a batch file launcher would cut the argument at the first line break.
+    if (ctx.instructions) args.push("--append-system-prompt", process.platform === "win32" ? ctx.instructions.replace(/\n/g, " ") : ctx.instructions);
     if (ctx.sessionId) args.push("--resume", ctx.sessionId);
     if (ctx.textOnly) args.push("--strict-mcp-config", "--disable-slash-commands", "--no-session-persistence", "--tools", "");
     else if (ctx.confined) args.push("--strict-mcp-config", "--disable-slash-commands", "--tools", CONFINED_TOOLS.join(","), "--allowedTools", "mcp__yume,WebSearch", "--disallowedTools", AGENT_FILES.join(","));

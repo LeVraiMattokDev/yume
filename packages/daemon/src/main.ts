@@ -59,6 +59,7 @@ async function main() {
     shareContext: () => settings.get().shareContext,
     replySuggestions: () => settings.get().replySuggestions !== false,
     autoCompact: () => settings.get().autoCompact,
+    providerSettings: () => settings.get(),
     learn: {
       resolution: (providerId, alias, full) => settings.recordResolution(providerId, alias, full),
       models: (providerId, models) => settings.recordOfferedModels(providerId, models),
