@@ -47,7 +47,7 @@ function FoldButton({ threadId, count, working, folded, foldable, state }: {
         aria-expanded={!folded}
         aria-label={label}
         className={cx(
-          "yume-item yume-press pr-1 transition-colors duration-200 hover:bg-white/20 hover:text-white phone:pr-2 phone:pl-2",
+          "yume-item yume-press mr-1 transition-colors duration-200 hover:bg-white/20 hover:text-white phone:mr-0 phone:pr-2 phone:pl-2",
           look,
           folded ? cx("text-white", state === "done" ? "bg-white/12 pl-2" : "bg-white/16 pl-1") : "pl-2 text-white/75",
         )}
