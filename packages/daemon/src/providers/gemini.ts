@@ -3,7 +3,7 @@ import { homedir, platform } from "node:os";
 import { join } from "node:path";
 import type { ModelOption } from "@yume/protocol";
 import { prettyModelId } from "./models.ts";
-import { CliProvider, mcpServersJson, safeJson, truncate, type Invocation, type LineParser, type AcpSupport } from "./cli-provider.ts";
+import { CliProvider, mcpServersJson, safeJson, type Invocation, type LineParser, type AcpSupport } from "./cli-provider.ts";
 import { classifyTool } from "./tools.ts";
 import { readTokens } from "./tokens.ts";
 import { promptWithAttachments, type ProviderEvent, type TurnContext } from "./types.ts";
@@ -131,7 +131,7 @@ export class GeminiStreamParser implements LineParser {
         this.openTools.delete(toolId);
         const err = obj.error as { message?: string } | undefined;
         const output = typeof obj.output === "string" ? obj.output : err?.message;
-        out.push({ type: "tool.end", toolId, output: output ? truncate(output) : undefined, isError: obj.status === "error" });
+        out.push({ type: "tool.end", toolId, output, isError: obj.status === "error", unconfirmed: ["declined", "rejected", "skipped"].includes(String(obj.status)) || undefined });
         break;
       }
       case "error":
@@ -155,7 +155,7 @@ export class GeminiStreamParser implements LineParser {
   }
 
   end(): ProviderEvent[] {
-    const out: ProviderEvent[] = [...this.openTools].map((toolId) => ({ type: "tool.end" as const, toolId, isError: true, output: "Interrupted" }));
+    const out: ProviderEvent[] = [...this.openTools].map((toolId) => ({ type: "tool.end" as const, toolId, isError: true, output: "Interrupted", unconfirmed: true }));
     this.openTools.clear();
     return out;
   }

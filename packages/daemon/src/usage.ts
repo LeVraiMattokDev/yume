@@ -37,6 +37,7 @@ const PLAN_ONLY = ["cursor"];
 export class UsageService {
   private inflight = new Map<string, Promise<void>>();
   private errors = new Map<string, string>();
+  private planRetries = new Map<string, number>();
 
   constructor(
     private readonly store: Store,
@@ -52,17 +53,22 @@ export class UsageService {
       infos.map((info) => {
         if (opts.stored || (opts.providerId && opts.providerId !== info.id)) return;
         // A paid or slow check only on an explicit request for that provider.
-        if (REFRESH[info.id] !== "free") return opts.refresh && opts.providerId === info.id ? this.read(info) : undefined;
+        if (REFRESH[info.id] !== "free") return opts.refresh && opts.providerId === info.id ? this.read(info, now) : undefined;
         const last = this.settings.quota(info.id);
-        if (!opts.refresh && last && now - last.checkedAt < (PLAN_ONLY.includes(info.id) ? PLAN_FRESH_MS : FRESH_MS)) return;
-        return this.read(info);
+        if (!opts.refresh) {
+          const planOnly = PLAN_ONLY.includes(info.id);
+          if (last && now - last.checkedAt < (planOnly ? PLAN_FRESH_MS : FRESH_MS)) return;
+          const retryAt = this.planRetries.get(info.id);
+          if (retryAt !== undefined && now < retryAt) return;
+        }
+        return this.read(info, now);
       }),
     );
     // The same 7 calendar days as the report.
     const week = slices("7d", opts.timeZone ?? ownTimeZone(), now, null).starts[0]!;
     return infos.map((info) => {
       const local = { last5h: this.store.usageSince(info.id, now - 5 * HOUR), last7d: this.store.usageSince(info.id, week) };
-      return { providerId: info.id, label: info.label, refresh: REFRESH[info.id] ?? "none", local, ...this.quotaOf(info) };
+      return { providerId: info.id, label: info.label, refresh: REFRESH[info.id] ?? "none", local, ...this.quotaOf(info, now) };
     });
   }
 
@@ -142,11 +148,11 @@ export class UsageService {
     return officialModel(resolved ?? model) ?? resolved ?? model;
   }
 
-  private quotaOf(info: ProviderInfo): Pick<ProviderUsage, "status" | "quota" | "error"> {
+  private quotaOf(info: ProviderInfo, now: number): Pick<ProviderUsage, "status" | "quota" | "error"> {
     if (!["ready", "checking"].includes(info.availability.state)) return { status: "missing", quota: null };
     if (!REFRESH[info.id]) return { status: "unsupported", quota: null };
     const quota = this.settings.quota(info.id);
-    if (PLAN_ONLY.includes(info.id)) return { status: "unsupported", quota };
+    if (PLAN_ONLY.includes(info.id)) return { status: "unsupported", quota: quota && now - quota.checkedAt < PLAN_FRESH_MS ? quota : null };
     const error = this.errors.get(info.id);
     if (quota) return { status: "ok", quota, ...(error ? { error } : {}) };
     if (error) return { status: "error", quota: null, error };
@@ -154,7 +160,7 @@ export class UsageService {
   }
 
   /** One read per provider at a time. */
-  private read(info: ProviderInfo): Promise<void> {
+  private read(info: ProviderInfo, now: number): Promise<void> {
     const reader = this.readers[info.id];
     if (info.availability.state !== "ready" || !reader) return Promise.resolve();
     const running = this.inflight.get(info.id);
@@ -162,12 +168,18 @@ export class UsageService {
     const command = resolveCommand(info.command ?? "") ?? info.command ?? "";
     const job = reader(command, this.settings)
       .then((quota) => {
-        if (quota) this.settings.recordQuota(info.id, quota);
-        this.errors.delete(info.id);
-        if (!quota) this.errors.set(info.id, "No data");
+        if (quota) {
+          this.settings.recordQuota(info.id, quota);
+          this.planRetries.delete(info.id);
+          this.errors.delete(info.id);
+        } else {
+          this.errors.set(info.id, "No data");
+          if (PLAN_ONLY.includes(info.id)) this.planRetries.set(info.id, now + FRESH_MS);
+        }
       })
       .catch((err: unknown) => {
         this.errors.set(info.id, err instanceof Error ? err.message : String(err));
+        if (PLAN_ONLY.includes(info.id)) this.planRetries.set(info.id, now + FRESH_MS);
       })
       .finally(() => this.inflight.delete(info.id));
     this.inflight.set(info.id, job);
@@ -198,11 +210,10 @@ const READERS: Record<string, Reader> = {
     if (!out) throw new Error("agy usage failed");
     return agyQuota(out);
   },
-  cursor: async (command, settings) => {
+  cursor: async (command) => {
     const out = await captureOutput(command, ["about", "--format", "json"], 15_000);
     const plan = out === null ? undefined : cursorPlan(out);
-    // No answer (offline, older CLI): the plan last read stands.
-    return { groups: [], plan: plan === undefined ? (settings.quota("cursor")?.plan ?? null) : plan, checkedAt: Date.now() };
+    return plan === undefined ? null : { groups: [], plan, checkedAt: Date.now() };
   },
   "claude-code": async (command, settings) => {
     const { quota, model } = await probeClaude(command);
@@ -257,7 +268,7 @@ export function cursorPlan(json: string): string | null | undefined {
     return undefined;
   }
   const plan = parsed?.subscriptionTier;
-  return typeof plan === "string" && plan ? plan : plan === null ? null : undefined;
+  return typeof plan === "string" && plan.trim() ? plan.trim() : plan === null ? null : undefined;
 }
 
 /* ------------------------------------------------------------------ */

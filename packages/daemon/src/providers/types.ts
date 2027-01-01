@@ -19,6 +19,8 @@ import type {
 export type ProviderEvent =
   /** CLI session id, reused for the next turn. `resumed`: its model may be one chosen earlier, not the agent's default. */
   | { type: "session"; sessionId: string; model?: string; resumed?: boolean }
+  /** The provider accepted the prompt, independently of opening its session. */
+  | { type: "submitted" }
   /** Assistant text fragment (streaming). */
   | { type: "text.delta"; text: string }
   /** Complete assistant text block (if the CLI does not stream). */
@@ -33,7 +35,10 @@ export type ProviderEvent =
       input?: unknown;
       diff?: string;
     }
-  | { type: "tool.end"; toolId: string; output?: string; isError?: boolean; warning?: boolean; diff?: string }
+  /** Tool output may be unabridged for accounting. `unconfirmed` closes the display without proof of execution. */
+  | { type: "tool.end"; toolId: string; output?: string; isError?: boolean; warning?: boolean; diff?: string; unconfirmed?: boolean }
+  /** The provider refused this call before executing it. */
+  | { type: "tool.skipped"; toolId: string }
   /** `cumulative`: API time, cost and split per model count the whole session, not this turn alone. */
   | { type: "usage"; usage: TurnUsage; cumulative?: boolean }
   /** What the context window holds now; fields left out keep their last value. */

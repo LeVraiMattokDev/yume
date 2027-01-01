@@ -106,6 +106,7 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
       return reply({ modes: { currentModeId: mode, availableModes: [{ id: "default" }, { id: "accept-edits" }, { id: "auto" }] } });
     }
     case "session/set_mode":
+      if (process.env.FAKE_ACP_REJECT_MODE) return send({ id: msg.id, error: { code: -32602, message: "mode rejected" } });
       mode = msg.params.modeId;
       return reply({});
     case "session/set_model":
@@ -119,6 +120,7 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
       return reply({ configOptions: configOptions() });
     }
     case "session/prompt":
+      if (process.env.FAKE_ACP_CANCEL_PROMPT) return reply({ stopReason: "cancelled", usage: { inputTokens: 0, outputTokens: 0 } });
       return reply(await prompt(msg.params));
     default:
       return send({ id: msg.id, error: { code: -32601, message: "unknown" } });
