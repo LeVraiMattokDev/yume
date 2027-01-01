@@ -33,10 +33,12 @@
  * 14. Read a reply and keep typing on a phone when its Markdown formatter is slow or unavailable.
  * 15. Change revisions before confirming a Git action and verify the exact requests without writing.
  * 16. Complete quoted file mentions without accepting stale results or submitting while waiting.
+ * 17. Overview of a branch in each language at 320 px: everything fits, folds, and drafts without sending.
  */
 import { chromium } from "playwright-core";
 import { gitConfirmationChecks } from "./ui-git.mjs";
 import { mentionChecks } from "./ui-mentions.mjs";
+import { overviewChecks } from "./ui-overview.mjs";
 import { interruptionChecks } from "./ui-recovery.mjs";
 
 const url = process.env.YUME_UI_URL ?? "http://localhost:1420";
@@ -2003,6 +2005,9 @@ if (locales.includes("en")) {
   }
   await context.close();
 }
+
+// Last: it gives the demo project a remote.
+await overviewChecks(open, check);
 
 await browser.close();
 console.log(`${passed} checks passed, ${failures.length} failed.`);

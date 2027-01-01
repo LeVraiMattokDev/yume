@@ -10,6 +10,7 @@
 import { mkdirSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright-core";
+import { BRANCH_THREAD, openBranchThread } from "./demo-branch.mjs";
 import { serveDemoSite } from "./demo-site.mjs";
 
 const out = resolve(process.argv[2] ?? "docs/screenshots");
@@ -720,6 +721,24 @@ const thread = (page, title) => page.getByRole("navigation").getByRole("button",
   await shot(page, "58-suggest-reply-phone");
   await offer.click();
   if ((await box.inputValue()) !== "Add a test for reconnecting after a restart") throw new Error("Suggestion did not fill the draft");
+  await page.context().close();
+}
+
+// 67-68. Overview of a branch with a pull request, then one of its patches. Last: it gives the demo project a remote.
+for (const [name, theme] of [["67-overview", "day"], ["68-overview-diff", "dusk"]]) {
+  const page = await open(theme);
+  if (theme === "day") await openBranchThread(page);
+  else await thread(page, BRANCH_THREAD);
+  await page.keyboard.press("Control+Shift+O");
+  const overview = page.locator("[data-overview]");
+  await overview.getByText("#128").waitFor();
+  if (theme === "dusk") {
+    for (const id of ["workspace", "pullRequest"]) await overview.locator(`[data-section="${id}"] h3 button`).click();
+    await overview.getByRole("button", { name: /reply-duration\.ts/ }).first().click();
+    await overview.locator("table").waitFor();
+  }
+  await page.mouse.move(0, 0);
+  await shot(page, name, { settle: 1200 });
   await page.context().close();
 }
 
