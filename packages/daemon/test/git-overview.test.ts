@@ -1,10 +1,10 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, join, win32 } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Thread } from "@yume/protocol";
 import { parseLeftRight, remoteOf, repoAddress } from "../src/git.ts";
-import { ghFailure, pickPullRequest, toChecks, toPullRequest } from "../src/pull-request.ts";
+import { ghFailure, PARENT_KEPT_MS, pickPullRequest, toChecks, toPullRequest } from "../src/pull-request.ts";
 import { startDaemon, type TestDaemon } from "./fixtures/daemon.ts";
 
 const windows = process.platform === "win32";
@@ -200,11 +200,17 @@ describe("over the WebSocket", () => {
       appendFileSync(new URL("asked.txt", import.meta.url), JSON.stringify(args) + "\\n");
       if (fail) { process.stderr.write(fail.stderr); process.exit(fail.code); }
       if (args[0] === "repo") { process.stdout.write(JSON.stringify({ parent })); process.exit(0); }
-      const head = args.find((arg) => arg.startsWith("--head="))?.slice("--head=".length) ?? "";
-      if (head.includes(":")) { process.stderr.write('invalid argument: "<owner>:<branch>" syntax not supported'); process.exit(1); }
-      const repo = args.find((arg) => arg.startsWith("--repo="))?.slice("--repo=".length) ?? "";
+      const host = args.find((arg) => arg.startsWith("--hostname="))?.slice("--hostname=".length) ?? "github.com";
+      const endpoint = args.find((arg) => arg.startsWith("repos/")) ?? "";
+      const path = endpoint.replace(/^repos\\//, "").replace(/\\/pulls$/, "");
+      const repo = path ? host + "/" + path : (args.find((arg) => arg.startsWith("--repo="))?.slice("--repo=".length) ?? "");
       const chosen = lists?.[repo] ?? list;
-      process.stdout.write(JSON.stringify(args[1] === "list" ? chosen : view));
+      const rest = (pr) => pr?.head ? pr : {
+        number: pr.number,
+        state: String(pr.state).toLowerCase() === "open" ? "open" : "closed",
+        head: { repo: pr.headRepository ? { name: pr.headRepository.name, full_name: pr.headRepository.nameWithOwner, owner: { login: pr.headRepositoryOwner?.login } } : null },
+      };
+      process.stdout.write(JSON.stringify(args[0] === "api" ? (chosen ?? []).map(rest) : view));
     `);
     if (windows) write(bin, "gh.cmd", `@"${process.execPath}" "%~dp0gh.mjs" %*\r\n`);
     else writeFileSync(join(bin, "gh"), `#!/bin/sh\nexec "${process.execPath}" "${bin}/gh.mjs" "$@"\n`, { mode: 0o755 });
@@ -305,17 +311,19 @@ describe("over the WebSocket", () => {
     fakeGh([{ number: 42, state: "OPEN", headRepositoryOwner: { login: "acme" }, headRepository: { name: "app", nameWithOwner: "acme/app" } }]);
     const report = await pullRequest(t);
     expect(report).toMatchObject({ state: "found", pullRequest: { number: 42, title: answer.title, state: "open", review: null, checks: [] } });
-    const list = asked().find((args) => args[0] === "pr" && args[1] === "list");
+    const list = asked().find((args) => args[0] === "api");
     const view = asked().find((args) => args[0] === "pr" && args[1] === "view");
-    expect(list).toContain(`--head=${branch}`);
-    expect(list).toContain("--repo=github.com/acme/app");
+    expect(list).toEqual([
+      "api", "--hostname=github.com", "--method=GET", "repos/acme/app/pulls",
+      "-f", `head=acme:${branch}`, "-f", "state=all", "-f", "per_page=100",
+    ]);
     expect(view!.slice(0, 3)).toEqual(["pr", "view", "42"]);
     expect(view).toContain("--repo=github.com/acme/app");
     // Asked again at once, GitHub is left alone. A refresh goes back to it.
     await pullRequest(t, false);
-    expect(asked().filter((args) => args[0] === "pr")).toHaveLength(2);
+    expect(asked().filter((args) => args[0] === "api" || (args[0] === "pr" && args[1] === "view"))).toHaveLength(2);
     await pullRequest(t, true);
-    expect(asked().filter((args) => args[0] === "pr")).toHaveLength(4);
+    expect(asked().filter((args) => args[0] === "api" || (args[0] === "pr" && args[1] === "view"))).toHaveLength(4);
   });
 
   it("degrades without a remote, GitHub, a pull request, an account or a network", async () => {
@@ -388,11 +396,11 @@ describe("over the WebSocket", () => {
       { number: 42, state: "OPEN", headRepositoryOwner: { login: "acme" }, headRepository: { name: "app", nameWithOwner: "acme/app" } },
     ]);
     expect(await pullRequest(t)).toMatchObject({ state: "found", pullRequest: { number: 42 } });
-    expect(asked().find((args) => args[1] === "list")).toContain("--repo=github.com/acme/app");
+    expect(asked().find((args) => args[0] === "api")).toContain("repos/acme/app/pulls");
     run(repo, "config", "branch.topic.remote", "upstream");
     fakeGh([{ number: 9, state: "OPEN", headRepositoryOwner: { login: "acme" }, headRepository: { name: "other", nameWithOwner: "acme/other" } }], { ...answer, number: 9, url: "https://github.com/acme/other/pull/9" });
     expect(await pullRequest(t)).toMatchObject({ state: "found", pullRequest: { number: 9 } });
-    expect(asked().find((args) => args[1] === "list")).toContain("--repo=github.com/acme/other");
+    expect(asked().find((args) => args[0] === "api")).toContain("repos/acme/other/pulls");
     expect(asked().find((args) => args[0] === "pr" && args[1] === "view")).toContain("--repo=github.com/acme/other");
   });
 
@@ -407,6 +415,25 @@ describe("over the WebSocket", () => {
     expect(asked().filter((args) => args[0] === "repo")).toHaveLength(1);
   });
 
+  it("looks the fork parent up again after the cache expires", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const t = await thread("root");
+      run(repo, "remote", "add", "origin", "https://github.com/acme/app.git");
+      run(repo, "switch", "-qc", "topic");
+      fakeGh([{ number: 42, state: "OPEN", headRepositoryOwner: { login: "acme" }, headRepository: { name: "app", nameWithOwner: "acme/app" } }]);
+      expect(await pullRequest(t)).toMatchObject({ state: "found", pullRequest: { number: 42 } });
+      expect(asked().filter((args) => args[0] === "repo")).toHaveLength(1);
+      expect(await pullRequest(t, true)).toMatchObject({ state: "found", pullRequest: { number: 42 } });
+      expect(asked().filter((args) => args[0] === "repo")).toHaveLength(1);
+      vi.setSystemTime(Date.now() + PARENT_KEPT_MS);
+      expect(await pullRequest(t, true)).toMatchObject({ state: "found", pullRequest: { number: 42 } });
+      expect(asked().filter((args) => args[0] === "repo")).toHaveLength(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("ignores an upstream remote on another host, and falls back to the head repository", async () => {
     const t = await thread("root");
     run(repo, "remote", "add", "origin", "https://github.com/me/app.git");
@@ -414,7 +441,7 @@ describe("over the WebSocket", () => {
     run(repo, "switch", "-qc", "topic");
     fakeGh([{ number: 42, state: "OPEN", headRepositoryOwner: { login: "me" }, headRepository: { name: "app", nameWithOwner: "me/app" } }]);
     expect(await pullRequest(t)).toMatchObject({ state: "found", pullRequest: { number: 42 } });
-    expect(asked().find((args) => args[1] === "list")).toContain("--repo=github.com/me/app");
+    expect(asked().find((args) => args[0] === "api")).toContain("repos/me/app/pulls");
 
     run(repo, "remote", "set-url", "upstream", "https://github.com/acme/app.git");
     fakeGh(null, answer, undefined, null, {
@@ -422,9 +449,9 @@ describe("over the WebSocket", () => {
       "github.com/me/app": [{ number: 42, state: "OPEN", headRepositoryOwner: { login: "me" }, headRepository: { name: "app", nameWithOwner: "me/app" } }],
     });
     expect(await pullRequest(t, true)).toMatchObject({ state: "found", pullRequest: { number: 42 } });
-    expect(asked().filter((args) => args[1] === "list").map((args) => args.find((arg) => arg.startsWith("--repo=")))).toEqual([
-      "--repo=github.com/acme/app",
-      "--repo=github.com/me/app",
+    expect(asked().filter((args) => args[0] === "api").map((args) => args.find((arg) => arg.startsWith("repos/")))).toEqual([
+      "repos/acme/app/pulls",
+      "repos/me/app/pulls",
     ]);
   });
 
@@ -439,12 +466,18 @@ describe("over the WebSocket", () => {
       appendFileSync(new URL("asked.txt", import.meta.url), JSON.stringify(args) + "\\n");
       await new Promise((r) => setTimeout(r, 200));
       if (args[0] === "repo") { process.stdout.write(JSON.stringify({ parent: null })); process.exit(0); }
-      process.stdout.write(JSON.stringify(args[1] === "list" ? list : view));
+      const rest = (pr) => ({
+        number: pr.number,
+        state: String(pr.state).toLowerCase() === "open" ? "open" : "closed",
+        head: { repo: pr.headRepository ? { name: pr.headRepository.name, full_name: pr.headRepository.nameWithOwner, owner: { login: pr.headRepositoryOwner?.login } } : null },
+      });
+      process.stdout.write(JSON.stringify(args[0] === "api" ? list.map(rest) : view));
     `);
     const [a, b] = await Promise.all([pullRequest(t, true), pullRequest(t, true)]);
     expect(a).toMatchObject({ state: "found" });
     expect(b).toEqual(a);
-    expect(asked().filter((args) => args[0] === "pr")).toHaveLength(2);
+    expect(asked().filter((args) => args[0] === "api")).toHaveLength(1);
+    expect(asked().filter((args) => args[0] === "pr" && args[1] === "view")).toHaveLength(1);
   });
 
   it("reads a repository whose path has spaces, and passes the branch name to gh as one argument", async () => {
@@ -457,7 +490,7 @@ describe("over the WebSocket", () => {
     run(repo, "switch", "-qc", branch);
     fakeGh([{ number: 42, state: "OPEN", headRepositoryOwner: { login: "acme" }, headRepository: { name: "app", nameWithOwner: "acme/app" } }]);
     expect(await pullRequest(root)).toMatchObject({ state: "found", pullRequest: { number: 42 } });
-    expect(asked().find((args) => args[1] === "list")).toContain(`--head=${branch}`);
+    expect(asked().find((args) => args[0] === "api")).toContain(`head=acme:${branch}`);
   });
 
   it("keeps a monorepo project's committed files and patches inside that folder", async () => {
@@ -520,9 +553,9 @@ describe("over the WebSocket", () => {
     run(repo, "switch", "-qc", "topic");
     fakeGh([{ number: 42, state: "OPEN", headRepositoryOwner: { login: "me" }, headRepository: { name: "app", nameWithOwner: "me/app" } }]);
     expect(await pullRequest(t)).toMatchObject({ state: "found", pullRequest: { number: 42 } });
-    expect(asked().find((args) => args[0] === "pr" && args[1] === "list")).toEqual([
-      "pr", "list", "--repo=github.com/acme/app", "--head=topic", "--state=all", "--limit=30",
-      "--json=number,state,headRepositoryOwner,headRepository",
+    expect(asked().find((args) => args[0] === "api")).toEqual([
+      "api", "--hostname=github.com", "--method=GET", "repos/acme/app/pulls",
+      "-f", "head=me:topic", "-f", "state=all", "-f", "per_page=100",
     ]);
   });
 
@@ -533,9 +566,9 @@ describe("over the WebSocket", () => {
     run(repo, "switch", "-qc", "topic");
     fakeGh([{ number: 42, state: "OPEN", headRepositoryOwner: { login: "me" }, headRepository: { name: "app", nameWithOwner: "me/app" } }]);
     expect(await pullRequest(t)).toMatchObject({ state: "found", pullRequest: { number: 42 } });
-    expect(asked().find((args) => args[0] === "pr" && args[1] === "list")).toEqual([
-      "pr", "list", "--repo=github.com/acme/app", "--head=topic", "--state=all", "--limit=30",
-      "--json=number,state,headRepositoryOwner,headRepository",
+    expect(asked().find((args) => args[0] === "api")).toEqual([
+      "api", "--hostname=github.com", "--method=GET", "repos/acme/app/pulls",
+      "-f", "head=me:topic", "-f", "state=all", "-f", "per_page=100",
     ]);
   });
 

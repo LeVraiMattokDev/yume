@@ -46,18 +46,26 @@ interface GhCandidate {
   headRepository?: { name?: string; nameWithOwner?: string } | null;
 }
 
+/** One pull request as `GET /repos/{owner}/{repo}/pulls` returns it. */
+interface RestPull {
+  number?: number;
+  state?: string;
+  head?: { repo?: { name?: string; full_name?: string; owner?: { login?: string } | null } | null } | null;
+}
+
 const DETAILS = "number,title,url,state,isDraft,reviewDecision,latestReviews,mergeable,baseRefName,headRefOid,additions,deletions,changedFiles,statusCheckRollup";
-const LIST = "number,state,headRepositoryOwner,headRepository";
 const GH_PATIENCE_MS = 15_000;
 /** The desktop waits 40 s: parent, list and view share this budget. */
 const LOOKUP_MS = 36_000;
 /** Every window and every tab switch may ask: GitHub hears about it this often at most. */
 const KEPT_MS = 10_000;
+/** A repository rarely becomes a fork, or stops being one. Ask again after this. */
+export const PARENT_KEPT_MS = 10 * 60_000;
 /** Reads the pull request of a branch with the GitHub CLI, with the account the user gave it. */
 export class PullRequests {
   private readonly reads = new Map<string, { at: number; pending: boolean; report: Promise<PullRequestReport> }>();
   /** Parent of a repository, or null when it is not a fork. Kept so a refresh does not ask again. */
-  private readonly parents = new Map<string, { host: string; path: string } | null>();
+  private readonly parents = new Map<string, { at: number; parent: { host: string; path: string } | null }>();
 
   read({ top, branch }: Pick<ThreadHistory, "top" | "branch">, refresh = false): Promise<PullRequestReport> {
     const key = `${top}\0${branch}`;
@@ -86,7 +94,7 @@ export class PullRequests {
   }
 }
 
-async function readPullRequest(top: string, branch: string | null, parents: Map<string, { host: string; path: string } | null>): Promise<PullRequestReport> {
+async function readPullRequest(top: string, branch: string | null, parents: Map<string, { at: number; parent: { host: string; path: string } | null }>): Promise<PullRequestReport> {
   const deadline = Date.now() + LOOKUP_MS;
   const remote = await remoteOf(top, branch);
   if (!remote) return { state: "no-remote" };
@@ -109,11 +117,25 @@ async function findPullRequest(
   deadline: number,
 ): Promise<PullRequestReport> {
   const repo = `${base.host}/${base.path}`;
-  // `gh pr list --head` takes a branch name only: "<owner>:<branch>" is not supported.
-  // `=` keeps a branch that starts with a dash from being read as an option. `--repo` is the repository that holds the pull request.
-  const listed = await gh(top, ["pr", "list", `--repo=${repo}`, `--head=${branch}`, "--state=all", "--limit=30", `--json=${LIST}`], deadline);
+  const owner = headPath.split("/")[0];
+  if (!owner) return { state: "none" };
+  // REST `head` is `owner:branch`, so a common name on a large upstream cannot hide this pull request.
+  // `-f` keeps the value one argument, including a branch that starts with a dash. `--method=GET` because `-f` would otherwise POST.
+  const listed = await gh(top, [
+    "api",
+    `--hostname=${base.host}`,
+    "--method=GET",
+    `repos/${base.path}/pulls`,
+    "-f",
+    `head=${owner}:${branch}`,
+    "-f",
+    "state=all",
+    "-f",
+    "per_page=100",
+  ], deadline);
   if ("report" in listed) return listed.report;
-  const number = pickPullRequest(listed.json as GhCandidate[], headPath);
+  if (!Array.isArray(listed.json)) return { state: "failed", reason: "The GitHub CLI gave an answer Yume cannot read." };
+  const number = pickPullRequest(listed.json.map(fromRestPull), headPath);
   if (number === null) return { state: "none" };
   const found = await gh(top, ["pr", "view", String(number), `--repo=${repo}`, `--json=${DETAILS}`], deadline);
   if ("report" in found) return found.report;
@@ -121,7 +143,7 @@ async function findPullRequest(
 }
 
 /** The repository that holds the pull request: the fetch URL when it differs from the push URL, else `upstream`, else the parent of a fork. */
-async function pullRequestBase(top: string, head: { host: string; path: string }, fetch: { host: string; path: string } | null, deadline: number, parents: Map<string, { host: string; path: string } | null>) {
+async function pullRequestBase(top: string, head: { host: string; path: string }, fetch: { host: string; path: string } | null, deadline: number, parents: Map<string, { at: number; parent: { host: string; path: string } | null }>) {
   if (fetch && (fetch.host.toLowerCase() !== head.host.toLowerCase() || fetch.path.toLowerCase() !== head.path.toLowerCase()) && !/gitlab|bitbucket/i.test(fetch.host)) {
     return fetch;
   }
@@ -147,22 +169,23 @@ async function remoteOfName(top: string, name: string) {
 }
 
 /** Parent of a fork, when `gh` can say. Null when it cannot: the caller then queries the head repository. */
-async function ghParent(top: string, head: { host: string; path: string }, deadline: number, parents: Map<string, { host: string; path: string } | null>) {
+async function ghParent(top: string, head: { host: string; path: string }, deadline: number, parents: Map<string, { at: number; parent: { host: string; path: string } | null }>) {
   const key = `${head.host.toLowerCase()}/${head.path.toLowerCase()}`;
-  if (parents.has(key)) return parents.get(key) ?? null;
+  const kept = parents.get(key);
+  if (kept && Date.now() - kept.at < PARENT_KEPT_MS) return kept.parent;
   const left = remaining(deadline);
-  if (left <= 0) return null;
+  if (left <= 0) return kept?.parent ?? null;
   const result = await runTool("gh", ["repo", "view", `${head.host}/${head.path}`, "--json=parent"], top, left);
-  if (!result || result.code !== 0) return null;
+  if (!result || result.code !== 0) return kept?.parent ?? null;
   try {
     const parent = (JSON.parse(result.stdout) as { parent?: { name?: string; owner?: { login?: string } } | null }).parent;
     const owner = parent?.owner?.login;
     const name = parent?.name;
     const found = owner && name ? { host: head.host, path: `${owner}/${name}` } : null;
-    parents.set(key, found);
+    parents.set(key, { at: Date.now(), parent: found });
     return found;
   } catch {
-    return null;
+    return kept?.parent ?? null;
   }
 }
 
@@ -203,6 +226,16 @@ export function pickPullRequest(list: GhCandidate[], repo: string): number | nul
   const open = own.filter((pr) => pr.state === "OPEN");
   const numbers = (open.length ? open : own).map((pr) => pr.number).filter(Number.isSafeInteger);
   return numbers.length ? Math.max(...numbers) : null;
+}
+
+function fromRestPull(pr: RestPull): GhCandidate {
+  const repo = pr.head?.repo;
+  return {
+    number: pr.number ?? Number.NaN,
+    state: pr.state === "open" ? "OPEN" : "CLOSED",
+    headRepositoryOwner: repo?.owner?.login ? { login: repo.owner.login } : null,
+    headRepository: repo ? { name: repo.name, nameWithOwner: repo.full_name } : null,
+  };
 }
 
 function sameHead(pr: GhCandidate, repo: string): boolean {
