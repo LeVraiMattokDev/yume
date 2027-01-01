@@ -31,7 +31,7 @@ const LOCAL_OBJECTS = { GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "", GIT_NO_R
 /** Exit code of a git that was stopped, as the `timeout` command gives it. */
 const STOPPED = 124;
 /** Time for a stopped git to be gone. One that waits for a network folder may stay. */
-const GONE_MS = 5000;
+export const GONE_MS = 5000;
 /** Commands that lock the index of a repository while they work. */
 const LOCKING = new Set(["add", "checkout", "commit", "merge", "reset", "rm"]);
 

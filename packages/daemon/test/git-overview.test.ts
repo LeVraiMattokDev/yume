@@ -159,10 +159,34 @@ describe("parsing", () => {
 
   it("keeps only the latest re-run of the same check", () => {
     const checks = toChecks([
-      { workflowName: "CI", name: "test", status: "COMPLETED", conclusion: "FAILURE", detailsUrl: "https://github.com/acme/app/actions/runs/10/job/1", startedAt: "2026-12-31T10:00:00Z", completedAt: "2026-12-31T10:01:00Z" },
-      { workflowName: "CI", name: "test", status: "COMPLETED", conclusion: "SUCCESS", detailsUrl: "https://github.com/acme/app/actions/runs/10/job/2", startedAt: "2026-12-31T11:00:00Z", completedAt: "2026-12-31T11:01:00Z" },
+      { workflowName: "CI", name: "test", status: "COMPLETED", conclusion: "FAILURE", runAttempt: 1, detailsUrl: "https://github.com/acme/app/actions/runs/10/job/1", startedAt: "2026-12-31T10:00:00Z", completedAt: "2026-12-31T10:01:00Z" },
+      { workflowName: "CI", name: "test", status: "COMPLETED", conclusion: "SUCCESS", runAttempt: 2, detailsUrl: "https://github.com/acme/app/actions/runs/10/job/2", startedAt: "2026-12-31T11:00:00Z", completedAt: "2026-12-31T11:01:00Z" },
     ]);
     expect(checks).toEqual([{ name: "test", group: "CI", state: "passed", url: "https://github.com/acme/app/actions/runs/10/job/2", durationMs: 60_000 }]);
+  });
+
+  it("keeps distinct jobs of the same attempt, even when they share a name", () => {
+    const checks = toChecks([
+      { workflowName: "CI", name: "test", status: "COMPLETED", conclusion: "FAILURE", runAttempt: 1, detailsUrl: "https://github.com/acme/app/actions/runs/10/job/1", startedAt: "2026-12-31T10:00:00Z", completedAt: "2026-12-31T10:01:00Z" },
+      { workflowName: "CI", name: "test", status: "COMPLETED", conclusion: "SUCCESS", runAttempt: 1, detailsUrl: "https://github.com/acme/app/actions/runs/10/job/2", startedAt: "2026-12-31T10:06:00Z", completedAt: "2026-12-31T10:07:00Z" },
+    ]);
+    expect(checks.map((c) => c.state)).toEqual(["failed", "passed"]);
+  });
+
+  it("shows a queued newer attempt instead of the failed first attempt", () => {
+    const checks = toChecks([
+      { workflowName: "CI", name: "test", status: "COMPLETED", conclusion: "FAILURE", runAttempt: 1, detailsUrl: "https://github.com/acme/app/actions/runs/10/job/1", startedAt: "2026-12-31T10:00:00Z", completedAt: "2026-12-31T10:01:00Z" },
+      { workflowName: "CI", name: "test", status: "QUEUED", runAttempt: 2, detailsUrl: "https://github.com/acme/app/actions/runs/10/job/2" },
+    ]);
+    expect(checks).toEqual([{ name: "test", group: "CI", state: "running", url: "https://github.com/acme/app/actions/runs/10/job/2" }]);
+  });
+
+  it("does not treat an Actions path on another host as a GitHub run", () => {
+    const checks = toChecks([
+      { workflowName: "CI", name: "test", status: "COMPLETED", conclusion: "FAILURE", runAttempt: 1, detailsUrl: "https://evil.example/acme/app/actions/runs/10/job/1", startedAt: "2026-12-31T10:00:00Z", completedAt: "2026-12-31T10:01:00Z" },
+      { workflowName: "CI", name: "test", status: "COMPLETED", conclusion: "SUCCESS", runAttempt: 2, detailsUrl: "https://evil.example/acme/app/actions/runs/10/job/2", startedAt: "2026-12-31T11:00:00Z", completedAt: "2026-12-31T11:01:00Z" },
+    ]);
+    expect(checks.map((c) => c.state)).toEqual(["failed", "passed"]);
   });
 
   it("tells why gh has no answer", () => {
@@ -190,27 +214,37 @@ describe("over the WebSocket", () => {
   const pullRequest = (t: Thread, refresh = true) => client.call("git.pullRequestStatus", { threadId: t.id, refresh });
 
   /** A `gh` that notes what it is asked and answers what the test says. */
-  const fakeGh = (list: object[] | null, view: object = answer, fail?: { code: number; stderr: string }, parent: object | null = null, lists?: Record<string, object[]>) => {
-    write(bin, "answers.json", JSON.stringify({ list, view, fail, parent, lists }));
+  const fakeGh = (list: object[] | null, view: object = answer, fail?: { code: number; stderr: string }, parent: object | null = null, lists?: Record<string, object[]>, views?: Record<string, object>) => {
+    write(bin, "answers.json", JSON.stringify({ list, view, fail, parent, lists, views }));
     write(bin, "asked.txt", "");
     write(bin, "gh.mjs", `
       import { appendFileSync, readFileSync } from "node:fs";
       const args = process.argv.slice(2);
-      const { list, view, fail, parent, lists } = JSON.parse(readFileSync(new URL("answers.json", import.meta.url), "utf8"));
+      const { list, view, fail, parent, lists, views } = JSON.parse(readFileSync(new URL("answers.json", import.meta.url), "utf8"));
       appendFileSync(new URL("asked.txt", import.meta.url), JSON.stringify(args) + "\\n");
       if (fail) { process.stderr.write(fail.stderr); process.exit(fail.code); }
       if (args[0] === "repo") { process.stdout.write(JSON.stringify({ parent })); process.exit(0); }
+      if (args[0] === "pr" && args[1] === "list") {
+        const head = args.find((arg) => arg.startsWith("--head="))?.slice("--head=".length) ?? "";
+        process.stderr.write(head.includes(":") ? 'invalid argument: "<owner>:<branch>" syntax not supported' : "unknown command: pr list");
+        process.exit(1);
+      }
+      if (args[0] === "pr" && args[1] === "view") {
+        process.stdout.write(JSON.stringify(views?.[args[2]] ?? view));
+        process.exit(0);
+      }
+      if (args[0] !== "api") { process.stderr.write("unknown command: " + args.join(" ")); process.exit(1); }
       const host = args.find((arg) => arg.startsWith("--hostname="))?.slice("--hostname=".length) ?? "github.com";
       const endpoint = args.find((arg) => arg.startsWith("repos/")) ?? "";
       const path = endpoint.replace(/^repos\\//, "").replace(/\\/pulls$/, "");
-      const repo = path ? host + "/" + path : (args.find((arg) => arg.startsWith("--repo="))?.slice("--repo=".length) ?? "");
+      const repo = path ? host + "/" + path : "";
       const chosen = lists?.[repo] ?? list;
       const rest = (pr) => pr?.head ? pr : {
         number: pr.number,
         state: String(pr.state).toLowerCase() === "open" ? "open" : "closed",
         head: { repo: pr.headRepository ? { name: pr.headRepository.name, full_name: pr.headRepository.nameWithOwner, owner: { login: pr.headRepositoryOwner?.login } } : null },
       };
-      process.stdout.write(JSON.stringify(args[0] === "api" ? (chosen ?? []).map(rest) : view));
+      process.stdout.write(JSON.stringify((chosen ?? []).map(rest)));
     `);
     if (windows) write(bin, "gh.cmd", `@"${process.execPath}" "%~dp0gh.mjs" %*\r\n`);
     else writeFileSync(join(bin, "gh"), `#!/bin/sh\nexec "${process.execPath}" "${bin}/gh.mjs" "$@"\n`, { mode: 0o755 });
@@ -455,6 +489,25 @@ describe("over the WebSocket", () => {
     ]);
   });
 
+  it("prefers an open pull request on the fork when upstream only has a merged one", async () => {
+    const t = await thread("root");
+    run(repo, "remote", "add", "origin", "https://github.com/me/app.git");
+    run(repo, "remote", "add", "upstream", "https://github.com/acme/app.git");
+    run(repo, "switch", "-qc", "topic");
+    fakeGh(null, answer, undefined, null, {
+      "github.com/acme/app": [{ number: 7, state: "MERGED", headRepositoryOwner: { login: "me" }, headRepository: { name: "app", nameWithOwner: "me/app" } }],
+      "github.com/me/app": [{ number: 42, state: "OPEN", headRepositoryOwner: { login: "me" }, headRepository: { name: "app", nameWithOwner: "me/app" } }],
+    }, {
+      "7": { ...answer, number: 7, state: "MERGED", url: "https://github.com/acme/app/pull/7" },
+      "42": answer,
+    });
+    expect(await pullRequest(t)).toMatchObject({ state: "found", pullRequest: { number: 42, state: "open" } });
+    expect(asked().filter((args) => args[0] === "api").map((args) => args.find((arg) => arg.startsWith("repos/")))).toEqual([
+      "repos/acme/app/pulls",
+      "repos/me/app/pulls",
+    ]);
+  });
+
   it("lets two windows share one GitHub read", async () => {
     const t = await thread("root");
     run(repo, "remote", "add", "origin", "https://github.com/acme/app.git");
@@ -466,6 +519,8 @@ describe("over the WebSocket", () => {
       appendFileSync(new URL("asked.txt", import.meta.url), JSON.stringify(args) + "\\n");
       await new Promise((r) => setTimeout(r, 200));
       if (args[0] === "repo") { process.stdout.write(JSON.stringify({ parent: null })); process.exit(0); }
+      if (args[0] === "pr" && args[1] === "list") { process.stderr.write("unknown command: pr list"); process.exit(1); }
+      if (args[0] !== "api" && !(args[0] === "pr" && args[1] === "view")) { process.stderr.write("unknown command"); process.exit(1); }
       const rest = (pr) => ({
         number: pr.number,
         state: String(pr.state).toLowerCase() === "open" ? "open" : "closed",

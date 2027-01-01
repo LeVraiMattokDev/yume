@@ -1,5 +1,5 @@
 import type { CheckState, PullRequest, PullRequestCheck, PullRequestReport, PullRequestReview, PullRequestState } from "@yume/protocol";
-import { remoteOf, remotePushUrl, remoteUrl, repoAddress, runTool, type ThreadHistory } from "./git.ts";
+import { GONE_MS, remoteOf, remotePushUrl, remoteUrl, repoAddress, runTool, type ThreadHistory } from "./git.ts";
 
 /** What `gh` says of a pull request, as far as Yume reads it. */
 interface GhPullRequest {
@@ -104,9 +104,14 @@ async function readPullRequest(top: string, branch: string | null, parents: Map<
   if (!branch) return { state: "none" };
   const inferred = (await pullRequestBase(top, head, fetch, deadline, parents)) ?? head;
   const first = await findPullRequest(top, inferred, head.path, branch, deadline);
-  if (first.state !== "none") return first;
   const same = inferred.host.toLowerCase() === head.host.toLowerCase() && inferred.path.toLowerCase() === head.path.toLowerCase();
-  return same ? first : findPullRequest(top, head, head.path, branch, deadline);
+  if (same) return first;
+  if (first.state === "found" && (first.pullRequest.state === "open" || first.pullRequest.state === "draft")) return first;
+  if (first.state !== "none" && first.state !== "found") return first;
+  // A reused branch can still have an old merged pull request on upstream, while the fork has a current open one.
+  const fallback = await findPullRequest(top, head, head.path, branch, deadline);
+  if (fallback.state === "found" && (fallback.pullRequest.state === "open" || fallback.pullRequest.state === "draft")) return fallback;
+  return first.state === "found" ? first : fallback;
 }
 
 async function findPullRequest(
@@ -190,7 +195,8 @@ async function ghParent(top: string, head: { host: string; path: string }, deadl
 }
 
 function remaining(deadline: number): number {
-  return Math.min(GH_PATIENCE_MS, deadline - Date.now());
+  // runTool may wait GONE_MS more after the timeout: keep that wait inside the lookup budget.
+  return Math.min(GH_PATIENCE_MS, deadline - Date.now() - GONE_MS);
 }
 
 async function gh(cwd: string, args: string[], deadline: number): Promise<{ json: unknown } | { report: PullRequestReport }> {
@@ -261,7 +267,7 @@ export function toPullRequest(pr: GhPullRequest): PullRequest {
     additions: pr.additions,
     deletions: pr.deletions,
     files: pr.changedFiles,
-    checks: toChecks(pr.statusCheckRollup ?? []),
+    checks: toChecks(pr.statusCheckRollup ?? [], hostOf(pr.url)),
   };
 }
 
@@ -282,15 +288,16 @@ function reviewOf({ reviewDecision, latestReviews }: GhPullRequest): PullRequest
 const ORDER: CheckState[] = ["failed", "running", "passed", "skipped"];
 
 /**
- * What needs attention first. A check run id collapses updates of that run.
- * A re-run of the same Actions job (same run id and check name) keeps only the latest.
+ * What needs attention first. A check run id or an Actions job id collapses updates of that job.
+ * A verified re-run keeps only the latest attempt of the same Actions run and check name.
+ * Distinct jobs of the same attempt stay apart, even when they share a display name.
  * A shared details page is not an identity: both entries stay, so a later pass cannot hide a failure.
  */
-export function toChecks(raw: GhCheck[]): PullRequestCheck[] {
+export function toChecks(raw: GhCheck[], host = "github.com"): PullRequestCheck[] {
   const unique: GhCheck[] = [];
   const seen = new Map<string, number>();
   raw.forEach((check, index) => {
-    const key = checkIdentity(check) ?? `row:${index}`;
+    const key = checkIdentity(check, host) ?? `row:${index}`;
     const at = seen.get(key);
     if (at === undefined) {
       seen.set(key, unique.length);
@@ -298,18 +305,20 @@ export function toChecks(raw: GhCheck[]): PullRequestCheck[] {
     } else unique[at] = laterOrWorse(unique[at]!, check);
   });
   const latest: GhCheck[] = [];
-  const runs = new Map<string, number>();
+  const groups = new Map<string, GhCheck[]>();
   for (const check of unique) {
-    const key = rerunKey(check);
+    const key = rerunKey(check, host);
     if (!key) {
       latest.push(check);
       continue;
     }
-    const at = runs.get(key);
-    if (at === undefined) {
-      runs.set(key, latest.length);
-      latest.push(check);
-    } else latest[at] = laterOrWorse(latest[at]!, check);
+    const group = groups.get(key);
+    if (group) group.push(check);
+    else groups.set(key, [check]);
+  }
+  for (const [key, group] of groups) {
+    if (key.startsWith("ctx:")) latest.push(group.reduce(laterOrWorse));
+    else latest.push(...latestAttempt(group));
   }
   return latest
     .map((check): PullRequestCheck => {
@@ -327,33 +336,84 @@ export function toChecks(raw: GhCheck[]): PullRequestCheck[] {
     .sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state));
 }
 
-/** Check run id, or a workflow run and attempt. A details page is not an identity: integrations reuse it. */
-function checkIdentity(check: GhCheck): string | null {
+/** Check run id, or an Actions job id on a trusted GitHub host. A details page is not an identity. */
+function checkIdentity(check: GhCheck, host: string): string | null {
   const id = check.databaseId ?? check.checkRunId ?? check.id;
   if (id !== undefined && id !== "") return `id:${id}`;
-  if (check.workflowRunId !== undefined && check.workflowRunId !== "") {
-    return `run:${check.workflowRunId}:${check.runAttempt ?? ""}:${check.workflowName ?? ""}\0${check.name ?? check.context ?? ""}`;
-  }
-  return null;
+  const job = actionsJobId(check.detailsUrl ?? check.targetUrl, host);
+  return job ? `job:${job}` : null;
 }
 
 /**
  * A re-run of the same check: same status context, or the same Actions run and check name.
  * Distinct jobs that only share a display name keep their own entries.
  */
-function rerunKey(check: GhCheck): string | null {
+function rerunKey(check: GhCheck, host: string): string | null {
   if (check.context) return `ctx:${check.context}`;
-  const run = check.workflowRunId ?? actionsRunId(check.detailsUrl ?? check.targetUrl);
+  const run = check.workflowRunId ?? actionsRunId(check.detailsUrl ?? check.targetUrl, host);
   if (run === undefined || run === null || run === "") return null;
   return `wf:${run}\0${check.workflowName ?? ""}\0${check.name ?? ""}`;
 }
 
-function actionsRunId(url: string | undefined): string | null {
-  return url ? /\/actions\/runs\/(\d+)/i.exec(url)?.[1] ?? null : null;
+/** Keep every job of the latest known attempt. Without attempt numbers the group stays ambiguous. */
+function latestAttempt(group: GhCheck[]): GhCheck[] {
+  const attempts = group.map(attemptOf);
+  if (attempts.some((n) => n === null)) return group;
+  const latest = Math.max(...(attempts as number[]));
+  return group.filter((_, i) => attempts[i] === latest);
 }
 
-/** Same identity: a strictly later start is the same run updated; otherwise keep the worse verdict. */
+function attemptOf(check: GhCheck): number | null {
+  const n = Number(check.runAttempt);
+  return Number.isInteger(n) && n > 0 ? n : null;
+}
+
+function actionsRunId(url: string | undefined, host: string): string | null {
+  return actionsPath(url, host)?.run ?? null;
+}
+
+function actionsJobId(url: string | undefined, host: string): string | null {
+  return actionsPath(url, host)?.job ?? null;
+}
+
+function actionsPath(url: string | undefined, host: string): { run: string; job?: string } | null {
+  const web = webUrl(url);
+  if (!web) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(web);
+  } catch {
+    return null;
+  }
+  if (!trustedGitHubHost(parsed.hostname, host)) return null;
+  const run = /\/actions\/runs\/(\d+)(?:\/|$)/i.exec(parsed.pathname)?.[1];
+  if (!run) return null;
+  const job = /\/actions\/runs\/\d+\/job\/(\d+)/i.exec(parsed.pathname)?.[1];
+  return job ? { run, job } : { run };
+}
+
+function trustedGitHubHost(hostname: string, configured: string): boolean {
+  const host = hostname.toLowerCase();
+  if (host === "github.com" || host === "www.github.com") return true;
+  const want = configured.toLowerCase();
+  return Boolean(want) && (host === want || host === `www.${want}`);
+}
+
+function hostOf(url: string | undefined): string {
+  const web = webUrl(url);
+  if (!web) return "github.com";
+  try {
+    return new URL(web).hostname;
+  } catch {
+    return "github.com";
+  }
+}
+
+/** Same identity: a higher attempt wins, even without a start time; else a later start; else the worse verdict. */
 function laterOrWorse(kept: GhCheck, next: GhCheck): GhCheck {
+  const aAttempt = attemptOf(kept);
+  const bAttempt = attemptOf(next);
+  if (aAttempt !== null && bAttempt !== null && aAttempt !== bAttempt) return bAttempt > aAttempt ? next : kept;
   const a = time(kept.startedAt) ?? 0;
   const b = time(next.startedAt) ?? 0;
   if (b > a) return next;
