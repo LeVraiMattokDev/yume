@@ -127,8 +127,16 @@ export function sectionsOf(threads: Thread[], query: string, now: number, option
     else lines = family.some(({ thread }) => thread.updatedAt >= midnight) ? today : earlier;
     for (const line of family) lines.push(line);
   }
-  const archived = filter !== "all" ? [] : threads.filter((t) => !t.bakuId && t.archivedAt !== null)
-    .sort((a, b) => b.archivedAt! - a.archivedAt!).map((thread) => ({ thread, nested: false, depth: 0 })).filter((line) => select([line]));
+  const archived: ThreadLine[] = [];
+  if (filter === "all") {
+    const gone = threads.filter((t) => !t.bakuId && t.archivedAt !== null).sort((a, b) => b.archivedAt! - a.archivedAt!);
+    const put = new Set(gone.map((t) => t.id));
+    const done = comparisons.filter((c) => c.threadIds.every((id) => put.has(id)));
+    for (const group of groupThreads(gone, done)) {
+      const family = treeOf(group.threads).map(({ thread, depth }) => ({ thread, nested: depth > 0, depth }));
+      if (select(family, group.comparison?.title)) archived.push(...family);
+    }
+  }
   return [
     { key: "pinned" as const, lines: pinned.flat() },
     { key: "bakus" as const, lines: bots },

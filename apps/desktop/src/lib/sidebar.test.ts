@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Comparison, Thread } from "@yume/protocol";
-import { agentState, ancestorsOf, familyOf, familyState, finishedSince, foldTree, holdOrder, numberedThread, projectRows, prunePins, rowAt, rowsOf, rowState, rowTops, sidebarGroups, standIn, switchTargets, toggleId, treeKey, withActivity } from "./sidebar.ts";
+import { agentState, ancestorsOf, displayProject, familyOf, familyState, finishedSince, foldTree, holdOrder, numberedThread, projectRows, prunePins, rowAt, rowsOf, rowState, rowTops, sidebarGroups, standIn, switchTargets, toggleId, treeKey, withActivity } from "./sidebar.ts";
 
 const thread = (id: string, more: Partial<Thread> = {}) => ({ id, projectId: "p", status: "idle", archivedAt: null, parentThreadId: null, createdAt: 0, ...more }) as Thread;
 const comparison = (id: string, ...threadIds: string[]) => ({ id, threadIds }) as Comparison;
@@ -29,7 +29,8 @@ describe("sidebarGroups", () => {
     const rows = rowsOf(recent, [], () => false);
     expect(rows).toHaveLength(threads.length);
     expect(rows.at(-1)).toMatchObject({ key: "5999", depth: 5999 });
-    expect(sidebarGroups(threads, [], ["0", "3000"]).pinned.map((g) => g.threads.length)).toEqual([3000, 3000]);
+    expect(sidebarGroups(threads, [], ["0", "3000"]).pinned.map((g) => g.threads.length)).toEqual([6000]);
+    expect(sidebarGroups(threads, [], ["3000"]).pinned.map((g) => g.threads.length)).toEqual([6000]);
     expect(familyOf(latest, root)).toEqual(threads);
   });
 
@@ -51,8 +52,30 @@ describe("sidebarGroups", () => {
     const threads = [thread("sub", { parentThreadId: "root" }), thread("other"), thread("root")];
     expect(sidebarGroups(threads, [], []).recent.map((g) => keysOf(g.threads))).toEqual([["sub", "root"], ["other"]]);
     const { pinned, recent } = sidebarGroups(threads, [], ["root"]);
-    expect(pinned.map((g) => keysOf(g.threads))).toEqual([["root", "sub"]]);
+    expect(pinned.map((g) => keysOf(g.threads))).toEqual([["sub", "root"]]);
     expect(keys(recent)).toEqual(["other"]);
+  });
+
+  it("keeps the whole family together in Pinned when a child or grandchild is pinned", () => {
+    const threads = [
+      thread("grandchild", { parentThreadId: "child", createdAt: 2 }),
+      thread("child", { parentThreadId: "parent", createdAt: 1 }),
+      thread("parent", { createdAt: 0 }),
+      thread("first"),
+      thread("second"),
+    ];
+    for (const pin of ["child", "grandchild"]) {
+      const { pinned, recent } = sidebarGroups(threads, [], ["first", pin, "second"]);
+      expect(keys(pinned)).toEqual(["first", "parent", "second"]);
+      expect(keys(recent)).toEqual([]);
+      const rows = rowsOf(pinned, [], () => false);
+      expect(rows.map((r) => ("thread" in r ? [r.key, r.depth, r.children] : [r.key]))).toEqual([
+        ["first", 0, 0], ["parent", 0, 2], ["child", 1, 1], ["grandchild", 2, 0], ["second", 0, 0],
+      ]);
+    }
+    const both = sidebarGroups(threads, [], ["first", "grandchild", "second", "parent"]);
+    expect(keys(both.pinned)).toEqual(["first", "parent", "second"]);
+    expect(both.recent).toEqual([]);
   });
 
   it("leaves a pinned contender in its comparison too", () => {
@@ -278,6 +301,35 @@ describe("thread views", () => {
     const view = projectRows(rows, new Set(["q"]));
     expect(keys(view)).toEqual(["project:p", "cmp", "a", "b", "last", "project:q"]);
     expect(switchTargets(view)).toEqual([{ id: "cmp", comparison: true }, { id: "last", comparison: false }]);
+  });
+
+  it("reveals filter matches behind collapsed project headings without changing the saved folds", () => {
+    const folded = new Set(["q"]);
+    const matching = rowsOf(withActivity(recent, "working", new Set(), new Set()), comparisons, () => true);
+    const filteredView = projectRows(matching, folded, [], true);
+    expect(keys(filteredView)).toEqual(["project:q", "root", "child"]);
+    expect(filteredView[0]).toMatchObject({ projectId: "q", folded: false });
+    expect(folded.has("q")).toBe(true);
+    expect(keys(projectRows(rows, folded))).toEqual(["project:p", "cmp", "a", "b", "last", "project:q"]);
+  });
+
+  it("finds the displayed project heading for cross-project children and grandchildren", () => {
+    const family = [
+      thread("grandchild", { projectId: "r", parentThreadId: "child", createdAt: 2 }),
+      thread("child", { projectId: "q", parentThreadId: "root", createdAt: 1 }),
+      thread("root", { projectId: "p", createdAt: 0 }),
+      thread("a", { projectId: "q" }),
+      thread("b", { projectId: "r" }),
+    ];
+    const cmp = [{ ...comparison("cmp", "a", "b"), projectId: "p" }];
+    const { recent: grouped } = sidebarGroups(family, cmp, []);
+    expect(displayProject(grouped, "root")).toBe("p");
+    expect(displayProject(grouped, "child")).toBe("p");
+    expect(displayProject(grouped, "grandchild")).toBe("p");
+    expect(displayProject(grouped, "b")).toBe("p");
+    expect(displayProject(grouped, "cmp")).toBe("p");
+    expect(displayProject(grouped, "missing")).toBeNull();
+    expect(displayProject(grouped, null)).toBeNull();
   });
 });
 

@@ -496,6 +496,7 @@ async function subagentChecks(page, locale, row) {
   const focused = () => page.evaluate(() => document.activeElement?.closest("[data-row]")?.dataset.row);
   const id = (of) => of.getAttribute("data-row");
   check((await child.locator("button").first().textContent()).includes("Moon"), `${tag}: a sub-agent does not name its model`);
+  check((await child.locator("button").first().getAttribute("aria-description"))?.includes("Design system night mode"), `${tag}: a sub-agent does not name its parent for screen readers`);
   const [above, below] = [await parent.boundingBox(), await child.boundingBox()];
   check(below.height > above.height && await child.evaluate((el) => el.scrollWidth <= el.clientWidth), `${tag}: the second line does not fit`);
 
@@ -506,7 +507,8 @@ async function subagentChecks(page, locale, row) {
 
   await fold.click();
   await child.waitFor({ state: "hidden" });
-  check((await fold.getAttribute("aria-expanded")) === "false" && /^3\D/.test(await fold.getAttribute("aria-label")), `${tag}: the folded row does not count them`);
+  const foldLabel = await fold.getAttribute("aria-label");
+  check((await fold.getAttribute("aria-expanded")) === "false" && /^3\D/.test(foldLabel) && foldLabel.includes("Design system night mode"), `${tag}: the folded row does not name its parent and count`);
   await page.reload();
   await parent.waitFor();
   check((await fold.getAttribute("aria-expanded")) === "false" && (await child.count()) === 0, `${tag}: unfolded by a reload`);

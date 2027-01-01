@@ -1344,6 +1344,8 @@ export const de: Messages = {
   subagents: {
     state: { waiting: "Wartet", running: "Läuft", done: "Fertig", failed: "Fehlgeschlagen", archived: "Archiviert" },
     count: (n, running) => `${n === 1 ? "1 Sub-Agent" : `${n} Sub-Agenten`}${running ? `, ${running} aktiv` : ""}`,
+    of: (parent, n, running) => `${n === 1 ? "1 Sub-Agent" : `${n} Sub-Agenten`} von ${parent}${running ? `, ${running} aktiv` : ""}`,
+    under: (parent, level) => `Sub-Agent von ${parent}, Ebene ${level}`,
   },
   whatsNew: {
     title: "Neuigkeiten",

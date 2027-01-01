@@ -167,7 +167,7 @@ export function RowList<T extends TreeRow>({
       onKeyDown={onKeyDown}
     >
       {rows.slice(from, to).map((row, i) => (
-        <li key={row.key} data-row={row.key} aria-setsize={rows.length} aria-posinset={from + i + 1} className="absolute inset-x-0" style={{ top: tops[from + i], height: tops[from + i + 1]! - tops[from + i]! - 1 }}>
+        <li key={row.key} data-row={row.key} data-depth={row.depth || undefined} aria-setsize={rows.length} aria-posinset={from + i + 1} className="absolute inset-x-0" style={{ top: tops[from + i], height: tops[from + i + 1]! - tops[from + i]! - 1 }}>
           {children(row)}
         </li>
       ))}

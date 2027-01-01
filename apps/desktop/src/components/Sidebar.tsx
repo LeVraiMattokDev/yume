@@ -4,7 +4,7 @@ import { useT } from "../i18n/index.ts";
 import type { ThreadGroup } from "../lib/compare.ts";
 import { kbd } from "../lib/kbd.ts";
 import { preferences } from "../lib/preferences.ts";
-import { agentState, familyState, holdOrder, MAX_LEVEL, numberedThread, projectRows, rowsOf, rowState, sidebarGroups, switchTargets, toggleId, withActivity, type ActivityFilter, type SidebarRow, type SwitchTarget } from "../lib/sidebar.ts";
+import { agentState, displayProject, familyState, holdOrder, MAX_LEVEL, numberedThread, projectRows, rowsOf, rowState, sidebarGroups, switchTargets, toggleId, withActivity, type ActivityFilter, type SidebarRow, type SwitchTarget } from "../lib/sidebar.ts";
 import { openScreen, startNewThread, toggleFold, useApp } from "../state/store.ts";
 import { ApprovalCards } from "./ApprovalCards.tsx";
 import { Archived } from "./Archived.tsx";
@@ -198,15 +198,20 @@ export function Sidebar() {
   const activeProject = useApp((s) => s.activeProjectId);
   const [grouped, setGrouped] = useState(() => preferences.getItem("yume.groupByProject") === "true");
   const [folded, setFolded] = useState<string[]>([]);
+  const pinnedThreads = useApp((s) => s.pinnedThreads);
   const foldedThreads = useApp((s) => s.foldedThreads);
   const [filter, setFilter] = useState<ActivityFilter>("all");
   const t = useT();
   const waiting = useMemo(() => new Set(approvals.map((a) => a.threadId)), [approvals]);
   const unreadIds = useMemo(() => new Set(unread), [unread]);
   const current = activeComparisonId ?? activeThreadId ?? undefined;
+  const shownProject = useMemo(
+    () => (current ? displayProject(groups.recent, current) : activeProject),
+    [groups.recent, current, activeProject],
+  );
   useEffect(() => {
-    if (grouped && activeProject) setFolded((ids) => ids.includes(activeProject) ? toggleId(ids, activeProject, false) : ids);
-  }, [grouped, activeProject, current]);
+    if (grouped && shownProject) setFolded((ids) => ids.includes(shownProject) ? toggleId(ids, shownProject, false) : ids);
+  }, [grouped, shownProject, current]);
 
   const lists = useMemo(() => {
     const unfolded = ({ key, threads }: ThreadGroup) => key === activeComparisonId || threads.some((x) => x.id === activeThreadId);
@@ -217,7 +222,7 @@ export function Sidebar() {
     const extra = filter === "all" ? projects.filter((p) => !p.scratch).map((p) => p.id) : [];
     return {
       pinned: rows(groups.pinned),
-      recent: grouped ? projectRows(recent, new Set(folded), extra) : recent,
+      recent: grouped ? projectRows(recent, new Set(folded), extra, filter !== "all") : recent,
       archived: rowsOf(groups.archived, comparisons, unfolded, shut),
     };
   }, [groups, comparisons, activeThreadId, activeComparisonId, filter, waiting, unreadIds, grouped, folded, foldedThreads, projects]);
@@ -227,7 +232,7 @@ export function Sidebar() {
     targets = switchTargets([...lists.pinned, ...lists.recent]);
   }, [lists]);
 
-  const pinnedIds = useMemo(() => new Set(groups.pinned.map((g) => g.key)), [groups]);
+  const pinnedIds = useMemo(() => new Set(pinnedThreads), [pinnedThreads]);
   const draw = useCallback(
     (row: SidebarRow, archived = false) => (
       <Row row={row} foldable={archived || filter === "all"} current={current} waiting={waiting} unread={unreadIds} pinned={pinnedIds}
@@ -277,10 +282,7 @@ export function Sidebar() {
           setGrouped(!grouped);
         }}
         filter={filter}
-        onFilter={(next) => {
-          setFilter(next);
-          if (next !== "all") setFolded([]);
-        }}
+        onFilter={setFilter}
       />
 
       <nav className="[container-type:size] mt-1 flex min-h-0 flex-1 flex-col" aria-label={t.sidebar.nav}>
@@ -300,7 +302,7 @@ export function Sidebar() {
             )}
             <RowList key={String(grouped)} rows={lists.recent} current={lists.pinned.some((row) => row.key === current) ? undefined : current} label={t.sidebar.nav} onFold={onFold}>
               {(row) => "projectId" in row ? (
-                <ProjectRow row={row} onFold={() => setFolded((ids) => toggleId(ids, row.projectId))} />
+                <ProjectRow row={row} active={shownProject === row.projectId} onFold={filter === "all" ? () => setFolded((ids) => toggleId(ids, row.projectId)) : undefined} />
               ) : grouped ? (
                 <div className="ml-2.5 h-full border-l border-white/15 pl-1">{draw(row)}</div>
               ) : draw(row)}
@@ -401,6 +403,7 @@ const Row = memo(function Row({ row, foldable, current, waiting, unread, pinned,
           thread={thread}
           number={number}
           active={row.key === current}
+          depth={depth}
           agent={depth > 0 ? agentState(thread, waiting.has(thread.id)) : undefined}
           subagents={row.children}
           working={row.working}

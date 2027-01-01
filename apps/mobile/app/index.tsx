@@ -398,6 +398,7 @@ function ThreadRow({ line: { thread, nested, depth, guides, children, working, f
   const router = useRouter();
   const baku = useApp((s) => thread.bakuId ? s.bakus.find((b) => b.id === thread.bakuId) : undefined);
   const providers = useApp((s) => s.providers);
+  const parentTitle = useApp((s) => (nested && thread.parentThreadId ? s.threads.find((x) => x.id === thread.parentThreadId)?.title : undefined));
   const archived = thread.archivedAt !== null;
   const busy = isAtWork(thread);
   /** What a sub-agent is up to, in its mark and next to its model. */
@@ -428,7 +429,9 @@ function ThreadRow({ line: { thread, nested, depth, guides, children, working, f
   const what = agent ? [modelLabel(providers, thread, t), agent !== "done" && agent !== "archived" && t.subagents.state[agent]].filter(Boolean).join(" · ") : asking ? t.sidebar.needsApproval : thread.status === "error" ? t.notify.failed : [thread.bakuId ? baku?.job || t.baku.noJob : project, thread.worktree?.branch].filter(Boolean).join(" · ");
   const status = [
     pinned && t.sidebar.pinned, unread && t.sidebar.unread, busy && !asking && t.common.running,
-    agent === "done" && t.subagents.state.done, children > 0 && t.subagents.count(children, working),
+    agent === "done" && t.subagents.state.done, agent === "archived" && t.subagents.state.archived,
+    parentTitle && t.subagents.under(parentTitle, depth),
+    children > 0 && t.subagents.of(baku?.name ?? thread.title, children, working),
     hit && (asking || thread.status === "error") && what,
   ].filter(Boolean).join(", ");
   return (

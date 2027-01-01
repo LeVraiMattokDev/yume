@@ -1348,6 +1348,8 @@ export const es: Messages = {
   subagents: {
     state: { waiting: "En espera", running: "En curso", done: "Terminado", failed: "Fallido", archived: "Archivado" },
     count: (n, running) => `${n === 1 ? "1 subagente" : `${n} subagentes`}${running ? `, ${running} en curso` : ""}`,
+    of: (parent, n, running) => `${n === 1 ? "1 subagente" : `${n} subagentes`} de ${parent}${running ? `, ${running} en curso` : ""}`,
+    under: (parent, level) => `Subagente de ${parent}, nivel ${level}`,
   },
   whatsNew: {
     title: "Novedades",

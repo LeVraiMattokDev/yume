@@ -1298,6 +1298,8 @@ export const en = {
   subagents: {
     state: { waiting: "Waiting", running: "Running", done: "Done", failed: "Failed", archived: "Archived" },
     count: (n: number, running: number) => `${n === 1 ? "1 sub-agent" : `${n} sub-agents`}${running ? `, ${running} running` : ""}`,
+    of: (parent: string, n: number, running: number) => `${n === 1 ? "1 sub-agent" : `${n} sub-agents`} of ${parent}${running ? `, ${running} running` : ""}`,
+    under: (parent: string, level: number) => `Sub-agent of ${parent}, level ${level}`,
   },
   whatsNew: {
     title: "What's new",

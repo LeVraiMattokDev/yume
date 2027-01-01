@@ -31,15 +31,17 @@ export function Age({ at }: { at: number }) {
 }
 
 /** Folds the sub-agents of a thread, and counts them. Folded, it also tells what they are up to. */
-function FoldButton({ threadId, count, working, folded, foldable, state }: {
-  threadId: string; count: number; working: number; folded: boolean; foldable: boolean; state: AgentState;
+function FoldButton({ threadId, title, count, working, folded, foldable, state }: {
+  threadId: string; title: string; count: number; working: number; folded: boolean; foldable: boolean; state: AgentState;
 }) {
   const t = useT();
-  const label = [t.subagents.count(count, working), folded && (state === "waiting" || state === "failed") && t.subagents.state[state]].filter(Boolean).join(", ");
+  const alert = folded && (state === "waiting" || state === "failed") && t.subagents.state[state];
+  const tip = [t.subagents.count(count, working), alert].filter(Boolean).join(", ");
+  const label = [t.subagents.of(title, count, working), alert].filter(Boolean).join(", ");
   const look = "flex h-6 shrink-0 items-center gap-1 rounded-full text-2xs phone:h-9";
-  if (!foldable) return <span className={cx(look, "px-2 text-white/75")} title={label} aria-label={label}>{count}</span>;
+  if (!foldable) return <span className={cx(look, "px-2 text-white/75")} title={tip} aria-label={label}>{count}</span>;
   return (
-    <Tooltip label={label}>
+    <Tooltip label={tip}>
       <button
         type="button"
         data-fold
@@ -65,6 +67,7 @@ export const ThreadRow = memo(function ThreadRow({
   thread,
   number,
   active,
+  depth = 0,
   agent,
   subagents,
   working,
@@ -80,6 +83,8 @@ export const ThreadRow = memo(function ThreadRow({
   thread: Thread;
   number?: number;
   active: boolean;
+  /** How far under the thread that started it. */
+  depth?: number;
   /** Under the thread that started it: what this sub-agent is up to. */
   agent?: AgentState;
   /** Sub-agents under it, and how many of them work. */
@@ -101,6 +106,7 @@ export const ThreadRow = memo(function ThreadRow({
   const t = useT();
   const providers = useApp((s) => s.providers);
   const project = useApp((s) => s.projects.find((p) => p.id === thread.projectId && !p.scratch));
+  const parentTitle = useApp((s) => (depth > 0 && thread.parentThreadId ? s.threads.find((x) => x.id === thread.parentThreadId)?.title : undefined));
   const name = place === undefined ? thread.title : contenderName(providers, thread, t);
   const rename = useRename((title) => attempt(renameThread(thread.id, title)), thread.title);
   const archived = thread.archivedAt !== null;
@@ -152,7 +158,8 @@ export const ThreadRow = memo(function ThreadRow({
   /** The fold button already takes room at the end of the row: the rest gives way to the title. */
   const tight = Boolean(agent) || subagents > 0;
   const model = agent && contenderName(providers, thread, t);
-  const fold = subagents > 0 && <FoldButton threadId={thread.id} count={subagents} working={working} folded={folded} foldable={foldable} state={family} />;
+  const titleFor = place === undefined ? thread.title : `${name}, ${thread.title}`;
+  const fold = subagents > 0 && <FoldButton threadId={thread.id} title={titleFor} count={subagents} working={working} folded={folded} foldable={foldable} state={family} />;
   const actions = (
     <>
       {archived ? (
@@ -162,7 +169,7 @@ export const ThreadRow = memo(function ThreadRow({
       ) : (
         <ArchiveButton busy={busy} onArchive={() => attempt(archiveThread(thread))} />
       )}
-      <RowButton label={t.sidebar.actionsFor(place === undefined ? thread.title : `${name}, ${thread.title}`)} menu onClick={(e) => openMenuFrom(e.currentTarget, t.sidebar.threadActions, entries())}>
+      <RowButton label={t.sidebar.actionsFor(titleFor)} menu onClick={(e) => openMenuFrom(e.currentTarget, t.sidebar.threadActions, entries())}>
         <IconMore width={16} height={16} />
       </RowButton>
     </>
@@ -187,6 +194,7 @@ export const ThreadRow = memo(function ThreadRow({
           }
         }}
         aria-current={active ? "page" : undefined}
+        aria-description={agent && parentTitle ? t.subagents.under(parentTitle, depth) : undefined}
         aria-keyshortcuts={number ? `Control+${number} Meta+${number}` : undefined}
         title={[thread.title, model, project?.name, thread.worktree?.branch].filter(Boolean).join("\n")}
         className="yume-item flex h-full min-w-0 flex-1 items-center gap-2 rounded-chip pr-1 pl-2 text-left text-sm"

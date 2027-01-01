@@ -11,19 +11,29 @@ import { IconCheck, IconChevron, IconSettings, IconStar } from "./icons.tsx";
 import { canBeFixed, CheckProviders, InstallCommand, providerSetup } from "./NoAgent.tsx";
 import { Popover, listEntry } from "./Popover.tsx";
 
+function chosenModel(providers: ProviderInfo[], sel: Selection) {
+  const p = providers.find((x) => x.id === sel.providerId);
+  const m = p && (sel.model
+    ? findModel(p.models, sel.model)
+    : findModel(p.models, "") ?? (p.defaultModel ? findModel(p.models, p.defaultModel) : undefined) ?? p.models[0]);
+  return { p, m };
+}
+
 export function modelLabel(providers: ProviderInfo[], sel: Selection, t: Messages) {
   if (!providers.length) return { provider: t.common.loading, model: "" };
-  const p = providers.find((x) => x.id === sel.providerId);
-  const m: Partial<ModelOption> | undefined = (p && findModel(p.models, sel.model ?? "")) ?? (sel.model ? { label: sel.model } : p?.models[0]);
+  const { p, m } = chosenModel(providers, sel);
+  const entry: Partial<ModelOption> | undefined = m ?? (sel.model ? { label: sel.model } : undefined);
   // The default model goes by its name, once the agent told it.
-  const name = m?.id === "" ? (m.resolved ? m.hint ?? m.resolved : t.welcome.configured) : m?.label;
+  const name = entry?.id === "" ? (entry.resolved ? entry.hint ?? entry.resolved : t.welcome.configured) : entry?.label;
   return { provider: p?.label ?? sel.providerId, model: name ?? t.models.default };
 }
 
-/** What tells a contender from the others: its model, or its agent when it runs the default one of that agent. */
+/** What tells a contender or sub-agent from the others: its model (including a resolved default), or its agent when none is known. */
 export function contenderName(providers: ProviderInfo[], sel: Selection, t: Messages) {
-  const { provider, model } = modelLabel(providers, sel, t);
-  return sel.model ? compactModel(provider, model) : provider;
+  const { provider } = modelLabel(providers, sel, t);
+  const { m } = chosenModel(providers, sel);
+  const name = m ? (m.id === "" ? (m.resolved ? m.hint ?? m.resolved : null) : m.label) : sel.model;
+  return name ? compactModel(provider, name) : provider;
 }
 
 function statusText(p: ProviderInfo, t: Messages) {

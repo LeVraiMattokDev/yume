@@ -95,8 +95,10 @@ export function ancestorsOf(threads: readonly Thread[], id: string): string[] {
 
 /** The row that stands for a thread: its own, or the closest one above while it is folded away. */
 export function standIn(rows: readonly { id: string }[], threads: readonly Thread[], id: string | null): string | null {
-  if (!id || rows.some((row) => row.id === id)) return id;
-  return ancestorsOf(threads, id).find((above) => rows.some((row) => row.id === above)) ?? id;
+  if (!id) return null;
+  const visible = new Set(rows.map((row) => row.id));
+  if (visible.has(id)) return id;
+  return ancestorsOf(threads, id).find((above) => visible.has(above)) ?? id;
 }
 
 /** Levels drawn one under the other. Deeper sub-agents line up with the last one. */
@@ -157,23 +159,54 @@ export interface SidebarGroups {
 
 /** Every thread of the sidebar, whatever its project. `threads`: latest activity first. */
 export function sidebarGroups(threads: Thread[], comparisons: Comparison[], pins: readonly string[]): SidebarGroups {
-  const contenders = new Set(comparisons.flatMap((c) => c.threadIds));
   const open = threads.filter((t) => !t.archivedAt);
-  const pinIds = new Set(pins);
-  const byId = new Map(open.map((t) => [t.id, t]));
-  const children = childrenOf(pinIds.size ? open.filter((t) => !pinIds.has(t.id)) : []);
-  const pinned = [...pinIds].flatMap((id): ThreadGroup[] => {
-    const thread = byId.get(id);
-    if (!thread) return [];
-    return [{ key: id, threads: contenders.has(id) ? [thread] : walkFamilies([thread], children).map((row) => row.thread) }];
-  });
-  const above = new Set(pinned.flatMap((g) => g.threads.map((t) => t.id)).filter((id) => !contenders.has(id)));
+  const rank = new Map(pins.map((id, index) => [id, index]));
+  const pinnedEntries: { place: number; group: ThreadGroup }[] = [];
+  const recent: ThreadGroup[] = [];
+  for (const group of groupThreads(open, comparisons)) {
+    if (!group.comparison) {
+      let place = Infinity;
+      for (const thread of group.threads) {
+        const at = rank.get(thread.id);
+        if (at !== undefined && at < place) place = at;
+      }
+      if (place !== Infinity) pinnedEntries.push({ place, group });
+      else recent.push(group);
+      continue;
+    }
+    // A comparison stays whole in Recent; a pinned contender (with its own sub-agents) is also listed in Pinned.
+    recent.push(group);
+    if (!rank.size) continue;
+    const byId = new Map(group.threads.map((t) => [t.id, t]));
+    const contenders = new Set(group.comparison.threadIds);
+    const pinnedContenders = new Map<string, number>();
+    for (const thread of group.threads) {
+      const at = rank.get(thread.id);
+      if (at === undefined) continue;
+      let owner = thread;
+      const seen = new Set([owner.id]);
+      while (!contenders.has(owner.id) && owner.parentThreadId && byId.has(owner.parentThreadId) && !seen.has(owner.parentThreadId)) {
+        owner = byId.get(owner.parentThreadId)!;
+        seen.add(owner.id);
+      }
+      const prev = pinnedContenders.get(owner.id);
+      if (prev === undefined || at < prev) pinnedContenders.set(owner.id, at);
+    }
+    if (pinnedContenders.size) {
+      const children = childrenOf(group.threads);
+      for (const [id, place] of pinnedContenders) {
+        const root = byId.get(id)!;
+        pinnedEntries.push({ place, group: { key: id, threads: walkFamilies([root], children).map((row) => row.thread) } });
+      }
+    }
+  }
+  const pinned = pinnedEntries.sort((a, b) => a.place - b.place).map(({ group }) => group);
 
   const archived = threads.filter((t) => t.archivedAt).sort((a, b) => b.archivedAt! - a.archivedAt!);
   const put = new Set(archived.map((t) => t.id));
   return {
     pinned,
-    recent: groupThreads(open.filter((t) => !above.has(t.id)), comparisons),
+    recent,
     // A comparison moves once all its contenders are archived; until then they are there one by one.
     archived: groupThreads(archived, comparisons.filter((c) => c.threadIds.every((id) => put.has(id)))),
   };
@@ -234,8 +267,19 @@ export interface ProjectHeading {
   folded: boolean;
 }
 
+/** The project heading that holds `id` in grouped mode (the displayed family's or comparison's project). */
+export function displayProject(groups: readonly ThreadGroup[], id: string | null | undefined): string | null {
+  if (!id) return null;
+  for (const group of groups) {
+    if (group.key !== id && !group.threads.some((t) => t.id === id)) continue;
+    if (group.comparison) return group.comparison.projectId;
+    return treeOf(group.threads)[0]?.thread.projectId ?? null;
+  }
+  return null;
+}
+
 /** Project headings participate in the same virtual list as threads, even with many projects. */
-export function projectRows(rows: SidebarRow[], folded: ReadonlySet<string>, alsoShow: string[] = []): (ProjectHeading | SidebarRow)[] {
+export function projectRows(rows: SidebarRow[], folded: ReadonlySet<string>, alsoShow: string[] = [], filtered = false): (ProjectHeading | SidebarRow)[] {
   const sections = new Map<string, { rows: SidebarRow[]; count: number }>();
   let section: { rows: SidebarRow[]; count: number } | undefined;
   for (const row of rows) {
@@ -249,7 +293,7 @@ export function projectRows(rows: SidebarRow[], folded: ReadonlySet<string>, als
   }
   for (const id of alsoShow) if (!sections.has(id)) sections.set(id, { rows: [], count: 0 });
   return [...sections].flatMap(([projectId, { rows, count }]) => {
-    const closed = folded.has(projectId);
+    const closed = !filtered && folded.has(projectId);
     return [{ key: `project:${projectId}`, projectId, count, folded: closed }, ...(closed ? [] : rows)];
   });
 }
