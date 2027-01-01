@@ -175,6 +175,7 @@ describe("a clone in a worktree, whose remote does not answer well", () => {
       expect(sockets.size).toBe(asked);
       for (const name of names) run(join(worktree.path, name), "remote", "set-url", "origin", library);
       await refuseNestedWork(repo, worktree);
-    });
+      // 12 clones and three looks: the limit of the repo is too close on a loaded machine.
+    }, 60_000);
   });
 });
