@@ -6,11 +6,12 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { openDb } from "../src/db/index.ts";
 import { APPROVAL_TOOL, THREAD_HEADER } from "../src/mcp/yume-server.ts";
+import { AntigravityProvider } from "../src/providers/antigravity.ts";
 import { AcpUpdateMapper, runAcpTurn } from "../src/providers/acp.ts";
 import { ClaudeStreamParser } from "../src/providers/claude-code.ts";
 import { CodexItemMapper, runCodexAppServerTurn } from "../src/providers/codex-app-server.ts";
-import { CursorStreamParser } from "../src/providers/cursor.ts";
-import { GeminiStreamParser } from "../src/providers/gemini.ts";
+import { CursorProvider, CursorStreamParser } from "../src/providers/cursor.ts";
+import { GeminiProvider, GeminiStreamParser } from "../src/providers/gemini.ts";
 import * as processTools from "../src/providers/process.ts";
 import { ProviderRegistry } from "../src/providers/registry.ts";
 import type { ProviderAdapter, TurnContext } from "../src/providers/types.ts";
@@ -21,8 +22,11 @@ import { EventBus, TurnRunner } from "../src/turns.ts";
 import { cursorPlan, UsageService } from "../src/usage.ts";
 import { startDaemon, TOKEN, type TestDaemon } from "./fixtures/daemon.ts";
 
-const result = (inputTokens: number, outputTokens: number, text = "done") =>
-  JSON.stringify({ type: "result", subtype: "success", is_error: false, result: text, session_id: "s", usage: { inputTokens, outputTokens, cacheReadTokens: 0, cacheWriteTokens: 0 } });
+const cursorRecord = (request_id: string, text = "done") => ({
+  type: "result", subtype: "success", is_error: false, duration_ms: 200, result: text, session_id: "s", request_id,
+});
+const result = (inputTokens: number, outputTokens: number, text = "done", requestId = `r-${inputTokens}-${outputTokens}`) =>
+  JSON.stringify({ ...cursorRecord(requestId, text), usage: { inputTokens, outputTokens, cacheReadTokens: 0, cacheWriteTokens: 0 } });
 
 // stderr from Cursor CLI 2026.12.29, run as `cursor-agent -p hi` with no credentials.
 const SIGNED_OUT = "Error: Authentication required. Please run 'agent login' first, or set CURSOR_API_KEY environment variable, or pass --api-key-file, or set CURSOR_API_KEY_FILE.";
@@ -46,7 +50,7 @@ describe("Cursor runs in a shell command", () => {
 
   it("finds the runs however the command launches them", () => {
     expect(models("cursor-agent -p --model grok-4.7 'fix it'")).toEqual(["grok-4.7"]);
-    expect(models("cd /repo && FOO=1 timeout 600 cursor-agent --print --model=grok-4.7 --force \"do; this && that\" 2>&1 | tail -5", result(100, 10))).toEqual(["grok-4.7"]);
+    expect(models("cd /repo && FOO=1 timeout 600 cursor-agent --print --model=grok-4.7 --force --output-format json \"do; this && that\" 2>&1 | tail -5", result(100, 10))).toEqual(["grok-4.7"]);
     expect(models("cursor-agent -p one & cursor-agent -p two & wait")).toEqual([null, null]);
     expect(models("agent -p --output-format stream-json two", result(100, 10))).toEqual([null]);
     expect(models("CURSOR-AGENT.EXE -p hi")).toEqual([null]);
@@ -73,14 +77,95 @@ describe("Cursor runs in a shell command", () => {
       "cat > notes.md <<EOF\ncursor-agent -p hi\nEOF",
       "my-agent -p hi",
       "./agent -p 1234",
-      "false && cursor-agent -p hi",
       "echo ok # ; cursor-agent -p hi",
       "true || cursor-agent -p hi",
-      "false && (echo ok; cursor-agent -p hi)",
       "echo \\; cursor-agent -p hi",
     ])
       expect(observed(command), command).toEqual([]);
   });
+
+  it.each([
+    ['for f in a b c; do echo "$f"; cursor-agent -p --output-format json "$f"; done', 3],
+    ['cd /repo && for f in a b c; do cursor-agent -p --output-format json "$f"; done', 3],
+    ["cursor-agent -p --output-format json a && cursor-agent -p --output-format json b", 2],
+    ["agent -p --output-format json a; agent -p --output-format json b", 2],
+    ["cursor-agent -p --output-format json a; echo done; cursor-agent -p --output-format json b", 2],
+  ])("keeps all Cursor usage for %s", (command, count) => {
+    const expected = Array.from({ length: count }, (_, i) => ({ model: null, usage: { inputTokens: 100 * (i + 1), outputTokens: 10 } }));
+    const lines = expected.map(({ usage }) => result(usage.inputTokens, usage.outputTokens));
+    if (command.includes('echo "$f"')) {
+      for (let i = lines.length - 1; i >= 0; i--) lines.splice(i, 0, ["a", "b", "c"][i]!);
+    } else if (command.includes("echo done")) {
+      lines.splice(1, 0, "done");
+    }
+    expect(observed(command, lines.join("\n"))).toEqual(expected);
+  });
+
+  it("uses position for ordered results and only a shared model when the launch is ambiguous", () => {
+    const first = { inputTokens: 100, outputTokens: 10 };
+    const second = { inputTokens: 200, outputTokens: 20 };
+    const output = [result(first.inputTokens, first.outputTokens), result(second.inputTokens, second.outputTokens)].join("\n");
+    const a = "cursor-agent -p --output-format json --model alpha a";
+    const b = "cursor-agent -p --output-format json --model beta b";
+    expect(observed(`${a} && ${b}`, output)).toEqual([{ model: "alpha", usage: first }, { model: "beta", usage: second }]);
+    expect(observed(`${a} & ${b} & wait`, output)).toEqual([{ model: null, usage: first }, { model: null, usage: second }]);
+    expect(observed(`${a} && ${b.replace("beta", "alpha")}`, result(100, 10), true)).toEqual([{ model: "alpha", usage: first }]);
+    expect(observed(`${a}; ${b}`, `${result(100, 10)}\n${SIGNED_OUT}`, true)).toEqual([{ model: null, usage: first }]);
+  });
+
+  it("counts a replayed Cursor request ID once even when loop helpers repeat output", () => {
+    const command = 'for f in a b; do cursor-agent -p --output-format json "$f" | tee out; cat out; done';
+    const a = result(100, 10, "done", "a");
+    const b = result(100, 10, "done", "b");
+    expect(observed(command, [a, a, b, b].join("\n"))).toEqual([
+      { model: null, usage: { inputTokens: 100, outputTokens: 10 } },
+      { model: null, usage: { inputTokens: 100, outputTokens: 10 } },
+    ]);
+  });
+
+  it.each([
+    ["cd /repo && cursor-agent -p --output-format json 'fix it'", 1],
+    ['for f in a b c; do cursor-agent -p --output-format json "$f"; done', 3],
+    ["agent -p --output-format json 'fix it'", 1],
+  ])("counts unmeasured Cursor results for %s", (command, count) => {
+    const lines = Array.from({ length: count }, (_, i) => JSON.stringify(cursorRecord(`unmeasured-${i}`)));
+    expect(observed(command, lines.join("\n"))).toEqual(Array.from({ length: count }, () => ({ model: null })));
+  });
+
+  it("requires a Cursor request ID and duration for results without token data", () => {
+    const command = "agent -p --output-format json 'fix it'";
+    const record = cursorRecord("verified");
+    expect(observed(command, JSON.stringify({ ...record, request_id: undefined, uuid: "claude" }))).toEqual([]);
+    expect(observed(command, JSON.stringify({ ...record, duration_ms: undefined }))).toEqual([]);
+    expect(observed(command, JSON.stringify({ ...record, usage: { input_tokens: 100, output_tokens: 10 } }))).toEqual([]);
+  });
+
+  it("uses a successful simple && chain as evidence for a plain text run", () => {
+    expect(observed("cd /repo && cursor-agent -p 'fix it'", "done")).toEqual([{ model: null }]);
+    expect(observed("cd /repo &&\n cursor-agent -p 'fix it';", "done")).toEqual([{ model: null }]);
+    expect(observed("bash -lc 'cd /repo && cursor-agent -p hi'", "done")).toEqual([{ model: null }]);
+    expect(observed("false && cursor-agent -p hi", "", true)).toEqual([]);
+    expect(observed("false && cursor-agent -p hi")).toEqual([]);
+    expect(observed("false && (echo ok; cursor-agent -p hi)", "", true)).toEqual([]);
+    expect(observed("true || cursor-agent -p hi")).toEqual([]);
+    expect(observed("false && cursor-agent -p hi; echo done", "done")).toEqual([]);
+    expect(observed("false && cursor-agent -p hi || true")).toEqual([]);
+    expect(observed("false && { echo ok; cursor-agent -p hi; }; true")).toEqual([]);
+    expect(observed("bash -lc 'false && cursor-agent -p hi'; true")).toEqual([]);
+    expect(observed("! bash -lc 'false && cursor-agent -p hi'")).toEqual([]);
+  });
+
+  it("ignores uncalled function bodies, including nested groups", () => {
+    expect(observed("run_it() { cursor-agent -p hi; }")).toEqual([]);
+    expect(observed("run-it () (cursor-agent -p hi)")).toEqual([]);
+    expect(observed("function run_it { { echo '}'; cursor-agent -p hi; }; }")).toEqual([]);
+    expect(observed("run_it() { echo {; cursor-agent -p no; }; cursor-agent -p yes", "done")).toEqual([{ model: null }]);
+  });
+
+  it.each(["bash: cursor-agent: command not found", "zsh:1: command not found: cursor-agent"])("ignores %s", (diagnostic) => {
+    expect(observed("cursor-agent -p hi", diagnostic, true)).toEqual([]);
+  });
+
   it("counts no shell request when Cursor fails authentication before a prompt", () => {
     expect(observed("cursor-agent -p hi", SIGNED_OUT, true)).toEqual([]);
     expect(observed("cursor-agent -p hi; true", SIGNED_OUT)).toEqual([]);
@@ -123,12 +208,13 @@ describe("Cursor usage by turn", () => {
     store = new Store(db.db);
     projectId = store.createProject({ name: "p", path: dir }).id;
     const registry = new ProviderRegistry();
-    for (const id of ["cursor", "codex", "gemini"]) registry.register(agent(id, (ctx) => run(ctx)));
+    for (const id of ["cursor", "codex", "gemini", "antigravity"]) registry.register(agent(id, (ctx) => run(ctx)));
     turns = new TurnRunner(store, registry, new EventBus(), { dataDir: dir });
     vi.spyOn(console, "error").mockImplementation(() => {});
   });
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
     db.sqlite.close();
     rmSync(dir, { recursive: true, force: true });
   });
@@ -213,6 +299,51 @@ describe("Cursor usage by turn", () => {
     expect(store.usageSince("gemini", 0).turns).toBe(0);
   });
 
+  it.each([
+    {
+      id: "cursor", Provider: CursorProvider,
+      init: { type: "system", subtype: "init", session_id: "s" },
+      tool: { type: "tool_call", subtype: "started", call_id: "call", tool_call: { readToolCall: { args: { path: "README.md" } } } },
+    },
+    {
+      id: "gemini", Provider: GeminiProvider,
+      init: { type: "init", session_id: "s" },
+      tool: { type: "tool_use", tool_name: "read_file", tool_id: "call", parameters: { file_path: "README.md" } },
+    },
+    {
+      id: "antigravity", Provider: AntigravityProvider,
+      init: { event: "init", conversation_id: "s" },
+      tool: { event: "step_update", step_update: { conversation_id: "s", step_index: 1, step_type: "tool", state: "ACTIVE", tool_info: { name: "read_file", parameters: { file_path: "README.md" } } } },
+    },
+  ])("counts a headless $id request once its first output is a tool call", async ({ id, Provider, init, tool }) => {
+    vi.stubEnv("YUME_NO_ACP", "1");
+    const provider = new Provider("pipe");
+    let sendTool = false;
+    vi.spyOn(processTools, "runProcess").mockImplementation(async (_mode, opts) => {
+      opts.onLine(JSON.stringify(init));
+      if (sendTool) opts.onLine(JSON.stringify(tool));
+      return { exitCode: 1, signal: null, stderrTail: "connection lost", aborted: opts.signal.aborted };
+    });
+
+    run = (ctx) => provider.runTurn(ctx);
+    const setupFailure = await say(id);
+    expect(store.getThread(setupFailure)).toMatchObject({ status: "error", providerSessionId: "s" });
+    expect(store.usageSince(id, 0).turns).toBe(0);
+
+    sendTool = true;
+    const failure = await say(id);
+    expect(store.getThread(failure)?.status).toBe("error");
+    expect(store.usageSince(id, 0)).toMatchObject({ turns: 1, unmeasured: 1 });
+
+    run = (ctx) => provider.runTurn({ ...ctx, emit: (e) => {
+      ctx.emit(e);
+      if (e.type === "tool.start") turns.interrupt(ctx.threadId);
+    } });
+    const interrupted = await say(id);
+    expect(turns.threadUsage(interrupted).turns).toBe(1);
+    expect(store.usageSince(id, 0)).toMatchObject({ turns: 2, unmeasured: 2 });
+  });
+
   it("counts an interrupted request only if the provider accepted it", async () => {
     const calls = vi.fn();
     run = async (ctx) => { calls(); ctx.emit({ type: "submitted" }); turns.interrupt(ctx.threadId); };
@@ -233,7 +364,7 @@ describe("Cursor usage by turn", () => {
 
   it("ignores command-shaped non-shell tools and Codex completions marked declined, rejected or skipped", async () => {
     run = async (ctx) => {
-      ctx.emit({ type: "tool.start", toolId: "mcp", name: "mcp", title: "MCP", category: "mcp", input: { command: "cursor-agent -p hi" } });
+      ctx.emit({ type: "tool.start", toolId: "mcp", name: "mcp", title: "MCP", category: "mcp", input: { command: "cursor-agent -p --output-format json hi" } });
       ctx.emit({ type: "tool.end", toolId: "mcp", output: result(100, 10) });
       const mapper = new CodexItemMapper(dir, ctx.emit);
       for (const status of ["declined", "rejected", "skipped"]) {
@@ -275,7 +406,7 @@ describe("Cursor usage by turn", () => {
     run = async (ctx) => {
       const mapper = new AcpUpdateMapper(dir, ctx.emit);
       mapper.apply({ sessionUpdate: "tool_call", toolCallId: "late", kind: "execute", title: "Run command", status: "pending" });
-      mapper.apply({ sessionUpdate: "tool_call_update", toolCallId: "late", rawInput: { CommandLine: "CURSOR-AGENT.EXE -p hi" } });
+      mapper.apply({ sessionUpdate: "tool_call_update", toolCallId: "late", rawInput: { CommandLine: "CURSOR-AGENT.EXE -p --output-format json hi" } });
       mapper.apply({ sessionUpdate: "tool_call_update", toolCallId: "late", status: "completed", rawOutput: result(100, 10, "x".repeat(7_000)) });
     };
     await say("codex");
