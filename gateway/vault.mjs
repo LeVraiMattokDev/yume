@@ -33,7 +33,7 @@ function uidOf(name) {
     uid = run("/usr/bin/id");
   } catch {
     try {
-      uid = run("id");
+      uid = run("/bin/id");
     } catch {
       throw new Error("Unknown agent account: " + name);
     }
