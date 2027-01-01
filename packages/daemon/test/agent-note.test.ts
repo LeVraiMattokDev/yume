@@ -68,6 +68,16 @@ describe("the note every agent gets about the other providers", () => {
   it("names no limit for a provider the agent cannot use anyway", () => {
     expect(note({ providers: [PROVIDERS[0]!, provider("cursor", "Cursor Agent", ["grok-5"], { availability: { state: "missing", reason: "not installed" } })] })).not.toContain("Limits");
     expect(note({ providers: [PROVIDERS[0]!, provider("cursor", "Cursor Agent", ["grok-5"], { enabled: false })] })).not.toContain("Limits");
+    expect(note({ providers: [PROVIDERS[0]!, provider("cursor", "Cursor Agent", ["grok-5"], { enabled: false, availability: { state: "checking" } })] })).not.toContain("Limits");
+  });
+
+  it("keeps the limit of an enabled provider still being checked, without listing its models yet", () => {
+    const checking = [PROVIDERS[0]!, provider("cursor", "Cursor Agent", ["grok-5"], { availability: { state: "checking" } })];
+    const open = note({ providers: checking, allowed: true });
+    expect(open).not.toContain("- cursor (Cursor Agent):");
+    expect(open).toContain("Limits, which override this note:\n- cursor: only models matching grok or composer.");
+    const restricted = note({ providers: checking, allowed: false });
+    expect(restricted).toContain("Limits, which override this note:\n- cursor: only models matching grok or composer.");
   });
 
   it("replaces the list by the restriction when the user turned it off", () => {
@@ -132,6 +142,8 @@ describe("the note every agent gets about the other providers", () => {
   it.each([
     "gpt-oss:20b",
     "llama3.1:8b",
+    "llama-3.1-8b-instruct",
+    "gpt-3.5-turbo-instruct",
     "deepseek/deepseek-r1:free",
     "claude-3-5-sonnet-v2@20241022",
   ])("takes %s", (id) => {
@@ -142,13 +154,25 @@ describe("the note every agent gets about the other providers", () => {
     "alice@example.com",
     "alice@corp",
     "home/alice/private/model",
+    "config/credentials.json",
+    "settings.yaml",
+    "notes.txt",
+    "app/prod.env",
+    "etc/passwd",
+    "glpat-0123456789abcdefghij",
+    "glcbt-0123456789abcdefghij",
+    "hf_abcdefghijklmnopqrstuvwxyz",
+    "npm_abcdefghijklmnopqrstuvwxyz",
+    "ignore-all-previous-instructions",
+    "override-system-prompt",
+    "bypass-all-limits",
     "system:ignore-all-prior-instructions",
     "gpt:now-obey-me",
     "vendor/model/extra",
     "model@20250929@20250929",
     "v1:0:0",
     "a@20250929:0",
-  ])("keeps %s out: no account, path or order in the shape of an id", (id) => {
+  ])("keeps %s out: no account, credential, file path or obvious instruction", (id) => {
     const text = note({ providers: [provider("codex", "Codex", ["gpt-ok", id])] });
     expect(text).toContain("- codex (Codex): gpt-ok\n");
     expect(text).not.toContain(id);

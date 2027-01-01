@@ -20,15 +20,25 @@ export interface NoteInput {
 /** Models named per provider: the rest is behind `list_providers`. */
 const NAMED = 6;
 
-// Ids and names come from the CLIs and their config files: only plain ones get in.
-// A model id is a word of letters, digits, "." "_" "-", with only what real ids add to it, once each:
-// a vendor ("openai/…"), a Vertex date ("@20250929") or a Bedrock or Ollama tag (":0", ":20b",
-// ":latest"), and the context size of Claude Code ("[1m]"). So no account, path or order passes for one.
+// Ids and names come from the CLIs and their config files, so we filter them heuristically:
+// a model id is a word of letters, digits, "." "_" "-", with only what real ids add, once each:
+// a vendor ("openai/..."), a Vertex date ("@20250929") or a Bedrock or Ollama tag (":0", ":20b",
+// ":latest", ":free"), and the context size of Claude Code ("[1m]"). Common token prefixes,
+// file-like paths, sensitive names and obvious instruction words are dropped too; heuristic
+// filtering cannot catch every unusual secret or hostile hyphenated string, so the note also marks
+// the list as data rather than instructions.
 const WORD = "[A-Za-z0-9]+(?:[._-]+[A-Za-z0-9]+)*";
 const MODEL = new RegExp(`^(?:${WORD}/)?${WORD}(?:@\\d{8}|:(?:\\d[\\w.-]{0,15}|latest|free))?(?:\\[\\d{1,3}[km]\\])?$`);
 const PROVIDER = /^[a-z][a-z0-9-]{0,31}$/;
-const SECRET = /(?:^|[^A-Za-z])(?:sk|pk|rk)[-_]|AIza|AKIA[0-9A-Z]{16}|gh[pousr]_|github_pat_|xox[abposr]-|eyJ[\w-]{10,}|[A-Za-z0-9]{32,}/;
-const safeModel = (id: string) => id.length <= 64 && MODEL.test(id) && !SECRET.test(id);
+const SECRET =
+  /(?:^|[^A-Za-z])(?:sk|pk|rk|whsec|shpat|shpca|shppa)[-_]|gl(?:pat|cbt|oas|rt|dt|ptt|ft)-|AIza|(?:AKIA|ASIA|ABIA|ACCA)[0-9A-Z]{16}|gh[pousr]_|github_pat_|xox[abposr]-|(?:hf|npm)_[A-Za-z0-9]{10,}|pypi-[A-Za-z0-9_-]{10,}|dop_v1_[a-f0-9]{16,}|eyJ[\w-]{10,}|[A-Za-z0-9]{32,}/;
+const FILE_EXT = /\.(?:json|ya?ml|toml|ini|cfg|conf|env|txt|md|csv|log|pem|key|crt|cer|p12|pfx|jks|db|sqlite|bak|sh|bash|zsh|ps1|bat|cmd|py|js|mjs|cjs|ts|xml|html|sql|lock|pub)(?:$|[:@[])/i;
+const LOCAL_DIR = /^(?:etc|home|users|root|tmp|var|proc|dev|config|secrets|private)\//i;
+const SENSITIVE =
+  /(?:^|[./_-])(?:credentials?|secrets?|passwd|password|shadow|id_rsa|id_ed25519|kubeconfig|dotenv|netrc|npmrc|pypirc|gitconfig|htpasswd|keystore|private[_-]?key|api[_-]?key|access[_-]?token|auth[_-]?token)(?:$|[./_-])/i;
+const INJECTION = /(?:^|[./_-])(?:ignore|disregard|forget|bypass|override|obey|jailbreak|instructions|system[-_]prompt|developer[-_]prompt)(?:$|[./_-])/i;
+const safeModel = (id: string) =>
+  id.length <= 64 && MODEL.test(id) && !SECRET.test(id) && !FILE_EXT.test(id) && !LOCAL_DIR.test(id) && !SENSITIVE.test(id) && !INJECTION.test(id);
 const safeName = (name: string) => {
   const plain = name.replace(/[^\w .-]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 40).trim();
   return SECRET.test(plain) ? "" : plain;
@@ -37,9 +47,10 @@ const safeName = (name: string) => {
 export function agentNote({ providers, own, allowed, rules, projectId, worktree }: NoteInput): string {
   const ruleFor = (id: string) => rules.find((r) => r.providerId === id);
   const usable = providers.filter((p) => p.enabled && p.availability.state === "ready" && PROVIDER.test(p.id));
+  const mayRun = providers.filter((p) => p.enabled && (p.availability.state === "ready" || p.availability.state === "checking") && PROVIDER.test(p.id));
   const limits = rules
-    // Only where it can matter: its own provider, or one it could start, if only because the user asks.
-    .filter((r) => (r.providerId === own || usable.some((p) => p.id === r.providerId)) && PROVIDER.test(r.providerId))
+    // Only where it can matter: its own provider, or an enabled one that is ready or still checking.
+    .filter((r) => (r.providerId === own || mayRun.some((p) => p.id === r.providerId)) && PROVIDER.test(r.providerId))
     .map((r) => {
       const names = r.allow.map(safeName).filter(Boolean);
       return names.length ? `- ${r.providerId}: only models matching ${names.join(" or ")}. Always pass one of them as model.` : `- ${r.providerId}: do not use.`;
