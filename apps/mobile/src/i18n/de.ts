@@ -49,6 +49,8 @@ export const de: MobileMessages = {
   noAttention: "Keine Anfragen oder Fehler",
   noUnread: "Keine neuen Antworten",
   clearFilters: "Filter löschen",
+  showAgents: "Sub-Agenten anzeigen",
+  hideAgents: "Sub-Agenten ausblenden",
   today: "Heute",
   earlier: "Früher",
   archive: "Archiviert",

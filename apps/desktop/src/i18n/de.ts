@@ -1345,10 +1345,10 @@ export const de: Messages = {
   },
   agentNote: { show: "Was der Agent erfährt", off: "In den Einstellungen aus", none: "Dieser Agent erhält keinen Hinweis", failed: "Der Hinweis konnte nicht geladen werden." },
   subagents: {
-    title: "Sub-Agenten",
-    state: { running: "Läuft", done: "Fertig", failed: "Fehlgeschlagen", archived: "Archiviert" },
+    state: { waiting: "Wartet", running: "Läuft", done: "Fertig", failed: "Fehlgeschlagen", archived: "Archiviert" },
     count: (n, running) => `${n === 1 ? "1 Sub-Agent" : `${n} Sub-Agenten`}${running ? `, ${running} aktiv` : ""}`,
-    openParent: "Übergeordneten Thread öffnen",
+    of: (parent, n, running) => `${n === 1 ? "1 Sub-Agent" : `${n} Sub-Agenten`} von ${parent}${running ? `, ${running} aktiv` : ""}`,
+    under: (parent, level) => `Sub-Agent von ${parent}, Ebene ${level}`,
   },
   whatsNew: {
     title: "Neuigkeiten",

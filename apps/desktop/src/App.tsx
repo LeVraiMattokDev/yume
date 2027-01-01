@@ -21,6 +21,7 @@ import { useT } from "./i18n/index.ts";
 import { inOrder } from "./lib/baku.ts";
 import { hasMod } from "./lib/kbd.ts";
 import { readSidebarWidth, saveSidebarWidth, sidebarLimit, SIDEBAR_DEFAULT, SIDEBAR_MIN, SIDEBAR_RAIL, toolsLimit } from "./lib/layout.ts";
+import { standIn } from "./lib/sidebar.ts";
 import { escapeStopsAgent, FOCUS_COMPOSER_EVENT, goesToComposer, isComposing, isTypingTarget, pickThread } from "./lib/shortcuts.ts";
 import { usePanelWidth } from "./lib/panel-width.ts";
 import { usePhone } from "./lib/phone.ts";
@@ -82,7 +83,7 @@ function switchThread(move: { step: 1 | -1 } | { index: number }) {
   const rows = threadsOnScreen();
   // A contender without a row of its own stands where its comparison is.
   const comparison = s.comparisons.find((c) => c.threadIds.includes(s.activeThreadId ?? ""));
-  const here = s.activeComparisonId ?? (comparison && !rows.some((r) => r.id === s.activeThreadId) ? comparison.id : s.activeThreadId);
+  const here = s.activeComparisonId ?? (comparison && !rows.some((r) => r.id === s.activeThreadId) ? comparison.id : standIn(rows, s.threads, s.activeThreadId));
   const next = "index" in move ? threadByNumber(move.index) : pickThread(rows, here, move);
   if (!next || next.id === (s.activeComparisonId ?? s.activeThreadId)) return;
   void (next.comparison ? selectComparison(next.id) : selectThread(next.id));

@@ -6,10 +6,11 @@ import type { RowState } from "../lib/sidebar.ts";
 import { IconArchive, IconHand } from "./icons.tsx";
 import { Tooltip } from "./Tooltip.tsx";
 
-/** Look of a row by what it stands for: on screen, put away, or simply there. */
-export const rowClass = (active: boolean, archived: boolean) =>
+/** Look of a row by what it stands for: on screen, put away, or simply there. `holds`: what is on screen is folded in it. */
+export const rowClass = (active: boolean, archived: boolean, holds = false) =>
   cx(
     "group relative flex h-full items-center rounded-chip transition-colors data-[menu-open]:bg-white/10",
+    holds && "bg-white/10",
     active ? "bg-white/16 text-white shadow-[inset_0_0_0_1px_rgb(255_255_255/0.12)]" : cx("hover:bg-white/8 hover:text-white", archived ? "text-white/75" : "text-white/85"),
   );
 
@@ -105,6 +106,21 @@ export function Slot({ info, children }: { info: ReactNode; children: ReactNode 
         {info}
       </span>
       <span className="flex opacity-0 transition-opacity has-[[data-armed]]:[&_[aria-haspopup]]:hidden [grid-area:1/1] group-hover:opacity-100 group-has-[:focus-visible]:opacity-100 group-data-[menu-open]:opacity-100 group-has-[[data-menu-open]]:opacity-100 pointer-coarse:opacity-100">
+        {children}
+      </span>
+    </span>
+  );
+}
+
+/** Put on the text that `OverSlot` covers: its end fades out under the buttons. */
+export const UNDER_SLOT =
+  "[--over:-1.25rem] [mask-image:linear-gradient(to_left,transparent_var(--over),black_calc(var(--over)+1.25rem))] group-hover:[--over:3.25rem] group-has-[:focus-visible]:[--over:3.25rem] group-data-[menu-open]:[--over:3.25rem] group-has-[[data-menu-open]]:[--over:3.25rem] pointer-coarse:[--over:-1.25rem]!";
+
+/** The buttons of a row that gives its whole width to its text: they come over the end of it. A finger has them beside it. */
+export function OverSlot({ children }: { children: ReactNode }) {
+  return (
+    <span className="relative h-full w-0 pointer-coarse:order-last pointer-coarse:w-auto">
+      <span className="pointer-events-none absolute top-1/2 right-1 flex -translate-y-1/2 opacity-0 transition-opacity has-[[data-armed]]:[&_[aria-haspopup]]:hidden group-hover:pointer-events-auto group-hover:opacity-100 group-has-[:focus-visible]:pointer-events-auto group-has-[:focus-visible]:opacity-100 group-data-[menu-open]:pointer-events-auto group-data-[menu-open]:opacity-100 group-has-[[data-menu-open]]:pointer-events-auto group-has-[[data-menu-open]]:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:static pointer-coarse:h-full pointer-coarse:translate-y-0 pointer-coarse:items-center pointer-coarse:pr-1 pointer-coarse:opacity-100">
         {children}
       </span>
     </span>

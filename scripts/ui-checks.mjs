@@ -19,6 +19,8 @@
  *    the view, and the arrow keys read the chart slice by slice.
  * 4. Sidebar at its narrowest: one click archives a thread and Undo puts it back where it was, a
  *    thread at work asks first without anything leaving its row, and the archive slides open and shut.
+ *    Sub-agents say their model and their state under their thread, and only there. They fold with the mouse or the
+ *    arrow keys, and stay folded after a reload.
  * 5. Conversation: the line that sums up the work reads in the language of the app, opens and closes from
  *    the keyboard, and nothing sticks out of the text, in a thread as in the narrow columns of a comparison.
  * 6. Changes: a commit takes every file at first, then only the ones left checked, with the mouse and from
@@ -432,7 +434,7 @@ async function usageChecks(page, locale) {
   await screen.waitFor({ state: "detached" });
 }
 
-const titles = (page) => page.locator("aside nav [data-scroll-box]").first().locator("[data-row] button:first-child").allTextContents();
+const order = (page) => page.locator("aside nav [data-scroll-box]").first().locator("[data-row]").evaluateAll((rows) => rows.map((row) => row.dataset.row));
 
 /** A reply landing between the modifier and digit must not send the user to another thread. */
 async function numberChecks(page, locale) {
@@ -485,6 +487,53 @@ async function numberChecks(page, locale) {
   await page.getByRole("dialog").getByRole("combobox").waitFor({ state: "hidden" });
 }
 
+/** The sub-agents of a thread live in the sidebar alone, and fold into its row. */
+async function subagentChecks(page, locale, row) {
+  const tag = `${locale} sub-agents`;
+  const parent = row("Design system night mode").first();
+  const child = row("Night tokens");
+  const fold = parent.locator("[data-fold]");
+  const focused = () => page.evaluate(() => document.activeElement?.closest("[data-row]")?.dataset.row);
+  const id = (of) => of.getAttribute("data-row");
+  check((await child.locator("button").first().textContent()).includes("Moon"), `${tag}: a sub-agent does not name its model`);
+  check((await child.locator("button").first().getAttribute("aria-description"))?.includes("Design system night mode"), `${tag}: a sub-agent does not name its parent for screen readers`);
+  const [above, below] = [await parent.boundingBox(), await child.boundingBox()];
+  check(below.height > above.height && await child.evaluate((el) => el.scrollWidth <= el.clientWidth), `${tag}: the second line does not fit`);
+
+  await parent.locator("button").first().click();
+  await page.locator(".conversation-sheet").waitFor();
+  // Night tokens waits for an answer: its request shows there like anyone's.
+  check((await page.locator(".conversation-sheet").getByText(/^(Dusk contrast|Icon stroke audit)$/).count()) === 0, `${tag}: still listed in the conversation`);
+
+  await fold.click();
+  await child.waitFor({ state: "hidden" });
+  const foldLabel = await fold.getAttribute("aria-label");
+  check((await fold.getAttribute("aria-expanded")) === "false" && /^3\D/.test(foldLabel) && foldLabel.includes("Design system night mode"), `${tag}: the folded row does not name its parent and count`);
+  await page.reload();
+  await parent.waitFor();
+  check((await fold.getAttribute("aria-expanded")) === "false" && (await child.count()) === 0, `${tag}: unfolded by a reload`);
+
+  await parent.locator("button").first().focus();
+  await page.keyboard.press("ArrowRight");
+  await child.waitFor();
+  await page.keyboard.press("ArrowRight");
+  check(await focused() === await id(row("Dusk contrast")), `${tag}: the right arrow does not go in`);
+  await page.keyboard.press("ArrowDown");
+  check(await focused() === await id(row("Icon stroke audit")), `${tag}: the down arrow does not go to the next one`);
+  await page.keyboard.press("ArrowLeft");
+  check(await focused() === await id(parent), `${tag}: the left arrow does not go back to the thread`);
+  await page.keyboard.press("ArrowLeft");
+  await child.waitFor({ state: "hidden" });
+
+  // Opened from the search, a folded sub-agent shows where it is.
+  await page.keyboard.press("Control+k");
+  const search = page.getByRole("dialog").getByRole("combobox");
+  await search.fill("Night tokens");
+  await page.getByRole("option").filter({ hasText: "Night tokens" }).first().click();
+  await child.locator("[aria-current=page]").waitFor();
+  await page.mouse.move(700, 300);
+}
+
 async function sidebarChecks(page, locale) {
   const tag = `${locale} sidebar`;
   const list = page.locator("aside nav [data-scroll-box]").first();
@@ -497,7 +546,8 @@ async function sidebarChecks(page, locale) {
   await row(RUNNING_THREAD).first().waitFor();
 
   await numberChecks(page, locale);
-  const before = await titles(page);
+  await subagentChecks(page, locale, row);
+  const before = await order(page);
   const idle = row("Rename vacation photos");
   await idle.hover();
   await idle.getByRole("button").nth(1).click();
@@ -507,7 +557,7 @@ async function sidebarChecks(page, locale) {
   await undo.click();
   await idle.waitFor();
   await page.waitForTimeout(400);
-  check(JSON.stringify(await titles(page)) === JSON.stringify(before), `${tag}: Undo does not put the thread back in its place`);
+  check(JSON.stringify(await order(page)) === JSON.stringify(before), `${tag}: Undo does not put the thread back in its place`);
 
   const running = row(RUNNING_THREAD).first();
   await running.hover();
@@ -553,7 +603,7 @@ async function sidebarChecks(page, locale) {
   check((await group.getAttribute("aria-pressed")) === "true", `${tag}: lost the project view on reload`);
   await group.click();
   await project.waitFor({ state: "hidden" });
-  check(JSON.stringify(await titles(page)) === JSON.stringify(before), `${tag}: project view changed the recent order`);
+  check(JSON.stringify(await order(page)) === JSON.stringify(before), `${tag}: project view changed the recent order`);
 
   const worktree = list.getByRole("button", { name: /^xterm\.js terminal panel/ }).first();
   const branch = (await worktree.getAttribute("title")).split("\n").at(-1);

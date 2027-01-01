@@ -1349,10 +1349,10 @@ export const es: Messages = {
   },
   agentNote: { show: "Lo que recibe el agente", off: "Desactivado en Ajustes", none: "Este agente no recibe ninguna nota", failed: "No se pudo cargar la nota." },
   subagents: {
-    title: "Subagentes",
-    state: { running: "En curso", done: "Terminado", failed: "Fallido", archived: "Archivado" },
+    state: { waiting: "En espera", running: "En curso", done: "Terminado", failed: "Fallido", archived: "Archivado" },
     count: (n, running) => `${n === 1 ? "1 subagente" : `${n} subagentes`}${running ? `, ${running} en curso` : ""}`,
-    openParent: "Abrir el hilo padre",
+    of: (parent, n, running) => `${n === 1 ? "1 subagente" : `${n} subagentes`} de ${parent}${running ? `, ${running} en curso` : ""}`,
+    under: (parent, level) => `Subagente de ${parent}, nivel ${level}`,
   },
   whatsNew: {
     title: "Novedades",

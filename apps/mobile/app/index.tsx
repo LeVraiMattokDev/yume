@@ -4,22 +4,24 @@ import { Glass, GlassPanel } from "../src/ui/Glass.tsx";
 import { AgentMark } from "../src/ui/AgentMark.tsx";
 import { useEffect, useMemo, useState } from "react";
 import { Alert, Pressable, SectionList, TextInput, useWindowDimensions, View } from "react-native";
-import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming } from "react-native-reanimated";
+import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withSpring, withTiming } from "react-native-reanimated";
 import Swipeable from "react-native-gesture-handler/ReanimatedSwipeable";
 import { useIsFocused, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { isAtWork } from "@yume/desktop/src/lib/sidebar.ts";
+import { agentState, familyState, isAtWork, MAX_LEVEL, type AgentState } from "@yume/desktop/src/lib/sidebar.ts";
 import { useMessageSearch } from "@yume/desktop/src/lib/message-search.ts";
 import { SEARCH_MAX } from "@yume/protocol";
 import { t } from "../src/i18n/index.ts";
-import { ageOf, listSections, sectionsOf, type ThreadFilter, type ThreadLine } from "../src/lib/format.ts";
-import { archiveThread, call, errorText, reopenThread, retryThreads, setGroupByProject, togglePin, useApp } from "../src/state/store.ts";
+import { modelLabel } from "../src/lib/choices.ts";
+import { ageOf, listSections, sectionsOf, type FoldedLine, type ThreadFilter } from "../src/lib/format.ts";
+import { archiveThread, call, errorText, reopenThread, retryThreads, setGroupByProject, toggleFold, togglePin, useApp } from "../src/state/store.ts";
 import { askArchive } from "../src/ui/archive.ts";
 import { ConnectionBar } from "../src/ui/Connection.tsx";
 import { Icon } from "../src/ui/Icon.tsx";
 import { Button, Empty, ErrorNote, FONT, IconButton, Segmented, tap, Text } from "../src/ui/kit.tsx";
 import { alpha, PALETTES, RADIUS, WHITE } from "../src/ui/palette.ts";
 import { Moon, SkyBackground } from "../src/ui/Sky.tsx";
+import { SubagentMark } from "../src/ui/SubagentMark.tsx";
 import { useColors } from "../src/ui/theme.tsx";
 
 export default function Home() {
@@ -94,6 +96,7 @@ function Threads() {
   const loaded = useApp((s) => s.loaded);
   const computer = useApp((s) => s.computers.find((x) => x.id === s.computerId));
   const groupByProject = useApp((s) => s.groupByProject);
+  const folded = useApp((s) => s.foldedThreads);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<ThreadFilter>("all");
   const [closed, setClosed] = useState(() => new Set(["archive"]));
@@ -115,7 +118,7 @@ function Threads() {
   const found = useMemo(() => sectionsOf(visible, query, now, {
     groupByProject, filter, asking, pins, unread, projects: names, bakus: botNames, comparisons, hits: search.hits,
   }), [visible, query, now, groupByProject, filter, asking, pins, unread, names, botNames, comparisons, search.hits]);
-  const sections = useMemo(() => listSections(found, closed, filtered), [found, closed, filtered]);
+  const sections = useMemo(() => listSections(found, closed, filtered, new Set(folded)), [found, closed, filtered, folded]);
   const toggle = (key: string) => {
     tap();
     setClosed((before) => {
@@ -183,7 +186,7 @@ function Threads() {
         {connected && listError && <ErrorNote text={listError} onRetry={retryThreads} />}
         {search.failed && <ErrorNote text={t.palette.messagesUnavailable} onRetry={search.retry} />}
         {(visible.length > 0 || filtered) && <ThreadFilters filter={filter} onChange={setFilter} groupByProject={groupByProject} />}
-        <SectionList<ThreadLine, ListSection>
+        <SectionList<FoldedLine, ListSection>
           sections={sections}
           keyExtractor={(line) => line.thread.id}
           keyboardDismissMode="on-drag"
@@ -207,7 +210,7 @@ function Threads() {
           )}
           renderItem={({ item, section }) => (
             <ThreadRow line={item} project={item.thread.projectId === section.projectId ? null : names.get(item.thread.projectId) ?? t.welcome.noProject}
-              asking={asking.has(item.thread.id)} now={now} />
+              asking={asking.has(item.thread.id)} family={familyState(item.inside, asking)} foldable={!filtered} now={now} />
           )}
         />
         <SpringButton
@@ -347,12 +350,64 @@ function SwipeAction({ icon, label, onPress }: { icon: "archive" | "pin"; label:
   );
 }
 
-function ThreadRow({ line: { thread, nested, hit, pinned, unread }, project, asking, now }: { line: ThreadLine; project: string | null; asking: boolean; now: number }) {
+/** How far each level of sub-agents stands from the one above, and where its guide line comes down: under the icon of the thread. */
+const INDENT = 26;
+const GUIDE = 23;
+
+/** Lines from a thread down to its sub-agents, with a turn into each of them. */
+function Guides({ guides }: { guides: boolean[] }) {
+  const c = useColors();
+  return guides.map((goesOn, i) => {
+    const left = GUIDE + i * INDENT;
+    const own = i === guides.length - 1;
+    return (
+      <View key={i} pointerEvents="none" style={{ position: "absolute", left, top: 0, bottom: 0, width: 9 }}>
+        {goesOn && <View style={{ position: "absolute", left: 0, top: 0, bottom: 0, width: 1, backgroundColor: c.cloudShade }} />}
+        {own && (goesOn
+          ? <View style={{ position: "absolute", left: 1, top: "50%", width: 8, height: 1, backgroundColor: c.cloudShade }} />
+          : <View style={{ position: "absolute", left: 0, top: 0, height: "50%", width: 9, borderLeftWidth: 1, borderBottomWidth: 1, borderBottomLeftRadius: 7, borderColor: c.cloudShade }} />)}
+      </View>
+    );
+  });
+}
+
+/** Folds the sub-agents of a thread, and counts them. Folded, it also tells what they are up to. */
+function FoldButton({ count, folded, state, onPress }: { count: number; folded: boolean; state: AgentState; onPress?: () => void }) {
+  const c = useColors();
+  const still = useReducedMotion();
+  const turn = useSharedValue(folded ? 1 : 0);
+  useEffect(() => {
+    turn.value = still ? Number(folded) : withSpring(Number(folded), { damping: 14, stiffness: 260, mass: 0.7 });
+  }, [folded, still, turn]);
+  const motion = useAnimatedStyle(() => ({ transform: [{ rotate: `${turn.value * -90}deg` }] }));
+  // The row itself offers the action to a screen reader.
+  return (
+    <SpringButton accessible={false} disabled={!onPress} onPress={onPress} hitSlop={{ top: 8, bottom: 8, left: 6, right: 6 }}
+      style={{ flexDirection: "row", alignItems: "center", gap: 4, height: 32, paddingLeft: folded && state !== "done" ? 7 : 11, paddingRight: 6, borderRadius: RADIUS.full, backgroundColor: folded ? c.cloudLine : undefined }}>
+      {folded && state !== "done" && <SubagentMark state={state} />}
+      <Text size="xs" font="medium" tone="inkSoft">{count}</Text>
+      {onPress && <Animated.View style={motion}><Icon name="down" size={16} color={c.inkMute} /></Animated.View>}
+    </SpringButton>
+  );
+}
+
+function ThreadRow({ line: { thread, nested, depth, guides, children, working, folded, hit, pinned, unread }, project, asking, family, foldable, now }: {
+  line: FoldedLine; project: string | null; asking: boolean; family: AgentState; foldable: boolean; now: number;
+}) {
   const c = useColors();
   const router = useRouter();
   const baku = useApp((s) => thread.bakuId ? s.bakus.find((b) => b.id === thread.bakuId) : undefined);
+  const providers = useApp((s) => s.providers);
+  const parentTitle = useApp((s) => (nested && thread.parentThreadId ? s.threads.find((x) => x.id === thread.parentThreadId)?.title : undefined));
   const archived = thread.archivedAt !== null;
   const busy = isAtWork(thread);
+  /** What a sub-agent is up to, in its mark and next to its model. */
+  const agent = nested ? agentState(thread, asking) : null;
+  const canFold = children > 0 && foldable;
+  const fold = () => {
+    tap();
+    toggleFold(thread.id);
+  };
   const color = asking ? c.glow : busy ? c.sky : thread.status === "error" ? c.ember : unread ? c.leafInk : "transparent";
   const canPin = !archived && !thread.bakuId;
   const pinLabel = pinned ? t.sidebar.unpin : t.sidebar.pin;
@@ -371,9 +426,12 @@ function ThreadRow({ line: { thread, nested, hit, pinned, unread }, project, ask
     if (archived) reopenThread(thread.id).catch(failed);
     else askArchive(thread, () => void archiveThread(thread).catch(failed));
   };
-  const what = asking ? t.sidebar.needsApproval : thread.status === "error" ? t.notify.failed : [thread.bakuId ? baku?.job || t.baku.noJob : project, thread.worktree?.branch].filter(Boolean).join(" · ");
+  const what = agent ? [modelLabel(providers, thread, t), agent !== "done" && agent !== "archived" && t.subagents.state[agent]].filter(Boolean).join(" · ") : asking ? t.sidebar.needsApproval : thread.status === "error" ? t.notify.failed : [thread.bakuId ? baku?.job || t.baku.noJob : project, thread.worktree?.branch].filter(Boolean).join(" · ");
   const status = [
     pinned && t.sidebar.pinned, unread && t.sidebar.unread, busy && !asking && t.common.running,
+    agent === "done" && t.subagents.state.done, agent === "archived" && t.subagents.state.archived,
+    parentTitle && t.subagents.under(parentTitle, depth),
+    children > 0 && t.subagents.of(baku?.name ?? thread.title, children, working),
     hit && (asking || thread.status === "error") && what,
   ].filter(Boolean).join(", ");
   return (
@@ -398,32 +456,43 @@ function ThreadRow({ line: { thread, nested, hit, pinned, unread }, project, ask
       <Pressable
         accessibilityRole="button"
         accessibilityValue={status ? { text: status } : undefined}
+        accessibilityState={canFold ? { expanded: !folded } : undefined}
         accessibilityActions={[
+          ...(canFold ? [{ name: "fold", label: folded ? t.mobile.showAgents : t.mobile.hideAgents }] : []),
           { name: "menu", label: t.sidebar.threadActions },
           ...(canPin ? [{ name: "pin", label: pinLabel }] : []),
           ...(!thread.bakuId ? [{ name: "archive", label: archiveLabel }] : []),
         ]}
         onAccessibilityAction={({ nativeEvent: { actionName } }) => {
-          if (actionName === "menu") menu();
+          if (actionName === "fold" && canFold) fold();
+          else if (actionName === "menu") menu();
           else if (actionName === "pin" && canPin) pin();
           else if (actionName === "archive" && !thread.bakuId) toggle();
         }}
         onPress={() => router.push({ pathname: "/thread/[id]", params: { id: thread.id } })}
         onLongPress={menu}
-        style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 10, minHeight: what || hit ? 60 : 48, paddingLeft: nested ? 34 : 14, paddingRight: 20, paddingVertical: 8, backgroundColor: pressed ? c.cloudLine : c.cloud })}
+        style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 10, minHeight: what || hit ? 60 : 48, paddingLeft: 14 + Math.min(depth, MAX_LEVEL) * INDENT, paddingRight: 20, paddingVertical: 8, backgroundColor: pressed ? c.cloudLine : c.cloud })}
       >
-        {thread.bakuId ? <BakuFace look={baku?.look} busy={asking || thread.status === "running"} /> : <AgentMark id={thread.providerId} />}
-        <StateDot color={color} busy={busy} />
+        <Guides guides={guides} />
+        {agent ? <SubagentMark state={agent} /> : thread.bakuId ? <BakuFace look={baku?.look} busy={asking || thread.status === "running"} /> : <AgentMark id={thread.providerId} />}
+        {!agent && <StateDot color={color} busy={busy} />}
         <View style={{ flex: 1 }}>
           <Text size={nested ? "sm" : "base"} font={unread ? "bold" : undefined} tone={archived ? "inkSoft" : "ink"} numberOfLines={1}>
             {baku?.name ?? thread.title}
           </Text>
-          {(hit || what) ? (
+          {agent ? (
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+              <AgentMark id={thread.providerId} size={13} />
+              <Text size="xs" tone={agent === "failed" ? "emberInk" : "inkMute"} numberOfLines={1} style={{ flexShrink: 1 }}>{what}</Text>
+            </View>
+          ) : null}
+          {(hit || (what && !agent)) ? (
             <Text size="xs" tone={thread.status === "error" && !asking ? "emberInk" : "inkMute"} numberOfLines={hit ? 2 : 1}>
               {hit ? `${hit.before}${hit.match}${hit.after}`.replace(/\s+/g, " ").trim() : what}
             </Text>
           ) : null}
         </View>
+        {children > 0 && <FoldButton count={children} folded={folded} state={family} onPress={canFold ? fold : undefined} />}
         <View style={{ alignItems: "flex-end", gap: 2 }}>
           {pinned && <Icon name="pin" size={16} color={c.skyInk} />}
           <Text size="xs" tone="inkMute">{ageOf(thread.updatedAt, now, t)}</Text>

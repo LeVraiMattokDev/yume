@@ -60,7 +60,7 @@ const { DaemonError } = await import("../src/lib/client.ts");
 
 const {
   addComputer, answer, archiveThread, boot, followNotification, forgetComputer, getState, NEW_DRAFT, openThread, readOutcome, readThread, retryThread, retryThreads,
-  sendDraft, set, setDraft, setGroupByProject, startThread, switchComputer, togglePin,
+  sendDraft, set, setDraft, setGroupByProject, startThread, switchComputer, toggleFold, togglePin,
 } = await import("../src/state/store.ts");
 
 const agent = (id: string, state: ProviderInfo["availability"]["state"] = "ready") => ({ id, enabled: true, availability: { state }, defaultModel: `${id}-1`, models: [] }) as unknown as ProviderInfo;
@@ -272,6 +272,67 @@ describe("pins and new replies on this phone", () => {
     expect(kept.has(firstKey)).toBe(true);
     await forgetComputer(first);
     expect(kept.has(firstKey)).toBe(false);
+  });
+
+  it("remembers the folded threads of each computer until it is forgotten", async () => {
+    answers["threads.list"] = [thread("a"), { ...thread("child"), parentThreadId: "a" }, thread("b")];
+    await pair();
+    const first = getState().computerId!;
+    const key = `yume.foldedThreads.${first}`;
+    toggleFold("a");
+    toggleFold("b");
+    toggleFold("b");
+    expect(getState().foldedThreads).toEqual(["a"]);
+    await pair();
+    expect(getState().foldedThreads).toEqual([]);
+    await switchComputer(first);
+    await settled();
+    expect(getState().foldedThreads).toEqual(["a"]);
+    await boot();
+    await settled();
+    expect(getState().foldedThreads).toEqual(["a"]);
+    await forgetComputer(first);
+    expect(kept.has(key)).toBe(false);
+  });
+
+  it("keeps the saved folds while the list of threads is missing or partial", async () => {
+    answers["threads.list"] = [thread("a"), thread("b"), thread("c")];
+    await pair();
+    const first = getState().computerId!;
+    const saved = () => JSON.parse(kept.get(`yume.foldedThreads.${first}`)!);
+    toggleFold("a");
+    toggleFold("b");
+    await pair();
+
+    // The first computer answers with an error, then with a part of its list.
+    answers["threads.list"] = () => Promise.reject(new DaemonError("internal", "busy"));
+    const change = switchComputer(first);
+    toggleFold("c");
+    expect(saved()).toEqual(["b", "a"]);
+    await change;
+    await settled();
+    expect(getState().foldedThreads).toEqual(["b", "a"]);
+    expect(getState().threads).toEqual([]);
+    toggleFold("c");
+    expect(getState().foldedThreads).toEqual(["c", "b", "a"]);
+    expect(saved()).toEqual(["c", "b", "a"]);
+    answers["threads.list"] = [thread("c")];
+    await retryThreads();
+    await settled();
+    expect(getState().threads).toHaveLength(1);
+    toggleFold("c");
+    expect(getState().foldedThreads).toEqual(["b", "a"]);
+    expect(saved()).toEqual(["b", "a"]);
+  });
+
+  it("forgets the fold of a deleted thread", async () => {
+    answers["threads.list"] = [thread("a"), thread("b")];
+    await pair();
+    toggleFold("a");
+    toggleFold("b");
+    computer.onEvent({ type: "thread.deleted", threadId: "a", projectId: "p" });
+    expect(getState().foldedThreads).toEqual(["b"]);
+    expect(JSON.parse(kept.get(`yume.foldedThreads.${getState().computerId}`)!)).toEqual(["b"]);
   });
 
   it("only marks observed turns that finish away from the conversation", async () => {

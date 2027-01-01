@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Terminal } from "@xterm/headless";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Message, Thread } from "@yume/protocol";
+import type { Message, ProviderInfo, Thread } from "@yume/protocol";
 import { en as desktop } from "@yume/desktop/src/i18n/en.ts";
 import { TerminalOutput } from "@yume/desktop/src/lib/terminal-output.ts";
 import { listTerminals } from "@yume/desktop/src/lib/terminal-sessions.ts";
@@ -12,6 +12,7 @@ import { en, type MobileMessages } from "../src/i18n/en.ts";
 import { es } from "../src/i18n/es.ts";
 import { fr } from "../src/i18n/fr.ts";
 import { batcher } from "../src/lib/batch.ts";
+import { modelLabel } from "../src/lib/choices.ts";
 import { ageOf, bytesOf, listSections, matchesQuery, sectionsOf } from "../src/lib/format.ts";
 import { codeSpans, linesOf, spansOf } from "../src/lib/highlight.ts";
 import { discoverTerminal, EMPTY_INPUT, paletteColor, runsOf, terminalChoices, TerminalEvents, TerminalInput } from "../src/lib/terminal.ts";
@@ -250,6 +251,20 @@ describe("the list of threads", () => {
     expect(sectionsOf(list, "   ", NOW, { hits }).flatMap((s) => s.lines).some((l) => l.hit)).toBe(false);
   });
 
+  it("folds the sub-agents of a thread into its row, and shows them again in a search", () => {
+    const agents = Array.from({ length: 9 }, (_, i) => thread(`agent-${i}`, { parentThreadId: "parent", createdAt: NOW + i, status: i === 2 ? "running" : "idle" }));
+    const rows = [thread("parent"), ...agents, thread("deep", { parentThreadId: "agent-0", status: "error" }), thread("other")];
+    const found = sectionsOf(rows, "", NOW);
+    const lines = (folded: string[], filtered = false) => listSections(found, new Set(), filtered, new Set(folded))[0]!.data;
+    const ids = (folded: string[], filtered = false) => lines(folded, filtered).map((l) => l.thread.id);
+    expect(ids([])).toEqual(["parent", "agent-0", "deep", ...agents.slice(1).map((t) => t.id), "other"]);
+    expect(lines([])[2]).toMatchObject({ depth: 2, guides: [true, false] });
+    expect(ids(["agent-0"])).not.toContain("deep");
+    expect(ids(["parent"])).toEqual(["parent", "other"]);
+    expect(lines(["parent"])[0]).toMatchObject({ children: 10, working: 1, folded: true });
+    expect(ids(["parent"], true)).toEqual(ids([]));
+  });
+
   it("temporarily reveals collapsed projects and the archive when filtering", () => {
     const rows = [thread("one"), thread("two", { projectId: "q" }), thread("gone", { archivedAt: NOW })];
     const found = sectionsOf(rows, "", NOW, { groupByProject: true });
@@ -258,6 +273,42 @@ describe("the list of threads", () => {
     expect(display(false)).toEqual([[1, 0, false], [1, 1, true], [1, 0, false]]);
     expect(display(true)).toEqual([[1, 1, true], [1, 1, true], [1, 1, true]]);
     expect(display(false)).toEqual([[1, 0, false], [1, 1, true], [1, 0, false]]);
+  });
+
+  it("groups archived families with grandchildren and folds them like open ones", () => {
+    const rows = [
+      thread("grandchild", { parentThreadId: "child", title: "Deep audit", archivedAt: NOW - 3, createdAt: NOW - 1 }),
+      thread("child", { parentThreadId: "parent", archivedAt: NOW - 2, createdAt: NOW - 2 }),
+      thread("parent", { archivedAt: NOW - 1, createdAt: NOW - 3 }),
+      thread("open-parent"),
+      thread("archived-orphan", { parentThreadId: "open-parent", archivedAt: NOW - 10 }),
+    ];
+    const archive = sectionsOf(rows, "", NOW).find((s) => s.key === "archive")!;
+    expect(archive.lines.map((l) => [l.thread.id, l.nested, l.depth])).toEqual([
+      ["parent", false, 0], ["child", true, 1], ["grandchild", true, 2], ["archived-orphan", false, 0],
+    ]);
+    const unfolded = listSections([archive], new Set(), false, new Set())[0]!.data;
+    expect(unfolded.map((l) => [l.thread.id, l.children, l.guides])).toEqual([
+      ["parent", 2, []], ["child", 1, [false]], ["grandchild", 0, [false, false]], ["archived-orphan", 0, []],
+    ]);
+    const folded = listSections([archive], new Set(), false, new Set(["parent"]))[0]!.data;
+    expect(folded.map((l) => [l.thread.id, l.folded, l.children])).toEqual([
+      ["parent", true, 2], ["archived-orphan", false, 0],
+    ]);
+    const matched = sectionsOf(rows, "deep audit", NOW).find((s) => s.key === "archive")!;
+    expect(matched.lines.map((l) => l.thread.id)).toEqual(["parent", "child", "grandchild"]);
+  });
+
+  it("names a resolved default model when a thread has a null model selection", () => {
+    const agents = [
+      { id: "mistral-vibe", label: "Mistral Vibe CLI", defaultModel: null, models: [{ id: "", label: "Default model", hint: "Mistral Large 4", resolved: "mistral-large-4-0" }] },
+      { id: "claude-code", label: "Claude Code", defaultModel: "claude-sonnet-5-5", models: [{ id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5" }] },
+      { id: "cursor", label: "Cursor", defaultModel: null, models: [{ id: "", label: "Default model", hint: "config.toml" }] },
+    ] as ProviderInfo[];
+    const pick = (providerId: string, model: string | null = null) => ({ providerId, model, effort: null, mode: "approval-required" as const });
+    expect(modelLabel(agents, pick("mistral-vibe"), t)).toBe("Large 4");
+    expect(modelLabel(agents, pick("claude-code"), t)).toBe("Sonnet 5.5");
+    expect(modelLabel(agents, pick("cursor"), t)).toBe(t.welcome.configured);
   });
 
   it("says how long ago, and how large", () => {

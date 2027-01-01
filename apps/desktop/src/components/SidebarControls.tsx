@@ -63,22 +63,24 @@ export function SidebarControls({ grouped, onGroup, filter, onFilter }: {
   );
 }
 
-export function ProjectRow({ row, onFold }: { row: ProjectHeading; onFold: () => void }) {
+export function ProjectRow({ row, active: isActive, onFold }: { row: ProjectHeading; active?: boolean; onFold?: () => void }) {
   const t = useT();
   const project = useApp((s) => s.projects.find((p) => p.id === row.projectId));
-  const active = useApp((s) => s.activeProjectId === row.projectId);
+  const selected = useApp((s) => s.activeProjectId === row.projectId);
+  const active = isActive ?? selected;
   const name = project?.scratch ? t.welcome.noProject : project?.name ?? row.projectId;
   const start = () => selectProject(row.projectId);
+  const foldable = Boolean(onFold && row.count);
   return (
     <div data-project={row.projectId} className={cx("flex h-full items-center rounded-chip pr-1 text-white/90 hover:bg-white/8", active && row.folded && "bg-white/12")}>
       <button
         type="button"
         className="yume-item flex h-full min-w-0 flex-1 items-center gap-1 rounded-chip px-1 text-left text-xs font-semibold"
-        aria-expanded={row.count ? !row.folded : undefined}
-        onClick={row.count ? onFold : start}
+        aria-expanded={foldable ? !row.folded : undefined}
+        onClick={foldable ? onFold : start}
         title={project?.scratch ? name : project?.path}
       >
-        <IconChevron width={14} height={14} className={cx("shrink-0 transition-transform", row.folded && "-rotate-90", !row.count && "invisible")} />
+        <IconChevron width={14} height={14} className={cx("shrink-0 transition-transform", row.folded && "-rotate-90", !foldable && "invisible")} />
         <IconFolder width={15} height={15} className="mr-0.5 shrink-0" />
         <span className="truncate">{name}</span>
         <span className="ml-1 text-2xs font-normal text-white/70">{row.count}</span>
