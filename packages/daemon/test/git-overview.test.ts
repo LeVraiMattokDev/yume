@@ -181,6 +181,23 @@ describe("parsing", () => {
     expect(checks).toEqual([{ name: "test", group: "CI", state: "running", url: "https://github.com/acme/app/actions/runs/10/job/2" }]);
   });
 
+  it("keeps an earlier same-name failure when only one job of that attempt is re-run", () => {
+    const checks = toChecks([
+      { workflowName: "CI", name: "test", status: "COMPLETED", conclusion: "FAILURE", runAttempt: 1, detailsUrl: "https://github.com/acme/app/actions/runs/10/job/1", startedAt: "2026-12-31T10:00:00Z", completedAt: "2026-12-31T10:01:00Z" },
+      { workflowName: "CI", name: "test", status: "COMPLETED", conclusion: "FAILURE", runAttempt: 1, detailsUrl: "https://github.com/acme/app/actions/runs/10/job/2", startedAt: "2026-12-31T10:02:00Z", completedAt: "2026-12-31T10:03:00Z" },
+      { workflowName: "CI", name: "test", status: "COMPLETED", conclusion: "SUCCESS", runAttempt: 2, detailsUrl: "https://github.com/acme/app/actions/runs/10/job/3", startedAt: "2026-12-31T11:00:00Z", completedAt: "2026-12-31T11:01:00Z" },
+    ]);
+    expect(checks.map((c) => c.state)).toEqual(["failed", "failed", "passed"]);
+  });
+
+  it("keeps differently named checks that point at the same Actions job page", () => {
+    const checks = toChecks([
+      { workflowName: "CI", name: "build", status: "COMPLETED", conclusion: "FAILURE", detailsUrl: "https://github.com/acme/app/actions/runs/10/job/1", startedAt: "2026-12-31T10:00:00Z", completedAt: "2026-12-31T10:01:00Z" },
+      { workflowName: "CI", name: "lint", status: "COMPLETED", conclusion: "SUCCESS", detailsUrl: "https://github.com/acme/app/actions/runs/10/job/1", startedAt: "2026-12-31T10:02:00Z", completedAt: "2026-12-31T10:03:00Z" },
+    ]);
+    expect(checks.map((c) => [c.name, c.state])).toEqual([["build", "failed"], ["lint", "passed"]]);
+  });
+
   it("does not treat an Actions path on another host as a GitHub run", () => {
     const checks = toChecks([
       { workflowName: "CI", name: "test", status: "COMPLETED", conclusion: "FAILURE", runAttempt: 1, detailsUrl: "https://evil.example/acme/app/actions/runs/10/job/1", startedAt: "2026-12-31T10:00:00Z", completedAt: "2026-12-31T10:01:00Z" },

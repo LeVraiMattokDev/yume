@@ -289,8 +289,9 @@ const ORDER: CheckState[] = ["failed", "running", "passed", "skipped"];
 
 /**
  * What needs attention first. A check run id or an Actions job id collapses updates of that job.
- * A verified re-run keeps only the latest attempt of the same Actions run and check name.
+ * A verified re-run keeps only the latest attempt when each attempt has a single job of that name.
  * Distinct jobs of the same attempt stay apart, even when they share a display name.
+ * A partial re-run of one of several same-name jobs keeps the earlier failures.
  * A shared details page is not an identity: both entries stay, so a later pass cannot hide a failure.
  */
 export function toChecks(raw: GhCheck[], host = "github.com"): PullRequestCheck[] {
@@ -336,12 +337,13 @@ export function toChecks(raw: GhCheck[], host = "github.com"): PullRequestCheck[
     .sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state));
 }
 
-/** Check run id, or an Actions job id on a trusted GitHub host. A details page is not an identity. */
+/** Check run id, or an Actions job on a trusted GitHub host with its repository and check name. */
 function checkIdentity(check: GhCheck, host: string): string | null {
   const id = check.databaseId ?? check.checkRunId ?? check.id;
   if (id !== undefined && id !== "") return `id:${id}`;
-  const job = actionsJobId(check.detailsUrl ?? check.targetUrl, host);
-  return job ? `job:${job}` : null;
+  const path = actionsPath(check.detailsUrl ?? check.targetUrl, host);
+  if (!path?.job) return null;
+  return `job:${path.host}/${path.repo}/${path.job}\0${check.name ?? check.context ?? ""}`;
 }
 
 /**
@@ -355,10 +357,16 @@ function rerunKey(check: GhCheck, host: string): string | null {
   return `wf:${run}\0${check.workflowName ?? ""}\0${check.name ?? ""}`;
 }
 
-/** Keep every job of the latest known attempt. Without attempt numbers the group stays ambiguous. */
+/**
+ * Keep the latest attempt only when each attempt has a single job.
+ * Several jobs of the same name in any attempt make a partial re-run ambiguous: keep every entry.
+ */
 function latestAttempt(group: GhCheck[]): GhCheck[] {
   const attempts = group.map(attemptOf);
   if (attempts.some((n) => n === null)) return group;
+  const counts = new Map<number, number>();
+  for (const attempt of attempts as number[]) counts.set(attempt, (counts.get(attempt) ?? 0) + 1);
+  if ([...counts.values()].some((n) => n > 1)) return group;
   const latest = Math.max(...(attempts as number[]));
   return group.filter((_, i) => attempts[i] === latest);
 }
@@ -376,7 +384,7 @@ function actionsJobId(url: string | undefined, host: string): string | null {
   return actionsPath(url, host)?.job ?? null;
 }
 
-function actionsPath(url: string | undefined, host: string): { run: string; job?: string } | null {
+function actionsPath(url: string | undefined, host: string): { host: string; repo: string; run: string; job?: string } | null {
   const web = webUrl(url);
   if (!web) return null;
   let parsed: URL;
@@ -386,10 +394,9 @@ function actionsPath(url: string | undefined, host: string): { run: string; job?
     return null;
   }
   if (!trustedGitHubHost(parsed.hostname, host)) return null;
-  const run = /\/actions\/runs\/(\d+)(?:\/|$)/i.exec(parsed.pathname)?.[1];
-  if (!run) return null;
-  const job = /\/actions\/runs\/\d+\/job\/(\d+)/i.exec(parsed.pathname)?.[1];
-  return job ? { run, job } : { run };
+  const match = /^\/([^/]+\/[^/]+)\/actions\/runs\/(\d+)(?:\/job\/(\d+))?(?:\/|$)/i.exec(parsed.pathname);
+  if (!match) return null;
+  return { host: parsed.hostname.toLowerCase(), repo: match[1]!.toLowerCase(), run: match[2]!, ...(match[3] && { job: match[3] }) };
 }
 
 function trustedGitHubHost(hostname: string, configured: string): boolean {
