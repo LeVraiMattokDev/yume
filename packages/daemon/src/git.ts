@@ -5,7 +5,7 @@ import { copyFile, lstat, open, readdir, readFile, realpath, rename, rm, rmdir, 
 import { tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { setTimeout as wait } from "node:timers/promises";
-import type { EditorId, GitDiff, GitFileChange, GitFileStatus, GitLogEntry, GitStatus, Thread, ThreadWorktree } from "@yume/protocol";
+import type { EditorId, GitDiff, GitFileChange, GitFileStatus, GitLogEntry, GitOverview, GitStatus, Thread, ThreadWorktree } from "@yume/protocol";
 import { fileId } from "./file-id.ts";
 import { imageType, MAX_IMAGE_BYTES, readPreview } from "./files.ts";
 import { workingRevision } from "./git-revision.ts";
@@ -796,8 +796,13 @@ export interface GitHistory {
   scope: string[];
 }
 
+/** The history of a thread, with the branch it is on: null on a detached HEAD. */
+export interface ThreadHistory extends GitHistory {
+  branch: string | null;
+}
+
 /** A removed worktree keeps its branch. Never read history from a folder that took its place. */
-export async function gitHistory(project: string, { cwd, worktree, archivedAt }: Thread): Promise<GitHistory> {
+export async function gitHistory(project: string, { cwd, worktree, archivedAt }: Thread): Promise<ThreadHistory> {
   const folder = worktree ? project : cwd;
   const root = await topLevel(folder);
   const base = await realpath(folder);
@@ -809,13 +814,17 @@ export async function gitHistory(project: string, { cwd, worktree, archivedAt }:
   const ref = removed ? `refs/heads/${worktree.branch}` : "HEAD";
   const result = await git(top, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], { env: LOCAL_OBJECTS, allowFail: true });
   if (result.code !== 0 && (removed || result.code !== 1)) throw new GitError(result.stderr.trim() || "The thread's branch is no longer available.");
-  return { top, head: result.stdout.trim() || null, scope: prefix ? [prefix + "/"] : [] };
+  return { top, branch: removed ? worktree.branch : await currentBranch(top), head: result.stdout.trim() || null, scope: prefix ? [prefix + "/"] : [] };
+}
+
+/** The latest commits of the thread, limited to its project. */
+export async function gitLog({ top, head, scope }: GitHistory): Promise<GitLogEntry[]> {
+  return head ? readLog(top, 100, [head, "--", ...scope]) : [];
 }
 
 /** NUL separators keep spaces, punctuation and empty subjects unambiguous. */
-export async function gitLog({ top, head, scope }: GitHistory): Promise<GitLogEntry[]> {
-  if (!head) return [];
-  const args = [LITERAL, "log", "-100", "--no-show-signature", "--no-notes", "--no-decorate", "-z", "--format=%H%x00%ct%x00%an%x00%s", head, "--", ...scope];
+async function readLog(top: string, count: number, range: string[]): Promise<GitLogEntry[]> {
+  const args = [LITERAL, "log", `-${count}`, "--no-show-signature", "--no-notes", "--no-decorate", "-z", "--format=%H%x00%ct%x00%an%x00%s", ...range];
   const { stdout, stdoutTruncated } = await git(top, args, { env: LOCAL_OBJECTS, maxStdoutBytes: MAX_HISTORY_BYTES });
   if (stdoutTruncated) throw new GitError("This commit history is too large to show.");
   const fields = stdout.split("\0");
@@ -824,6 +833,75 @@ export async function gitLog({ top, head, scope }: GitHistory): Promise<GitLogEn
     entries.push({ hash: fields[i]!, timestamp: Number(fields[i + 1]) * 1000, author: fields[i + 2]!, subject: fields[i + 3]! });
   }
   return entries;
+}
+
+/** Commits of a branch the overview shows, and those of a branch with nothing of its own. */
+const BRANCH_COMMITS = 30;
+const LATEST_COMMITS = 5;
+
+/** Where the thread's branch stands. Reads what the repository has: nothing is fetched. */
+export async function gitOverview(history: ThreadHistory, worktree: ThreadWorktree | null): Promise<GitOverview> {
+  const { top, branch, head, scope } = history;
+  if (!head) return { branch, head, base: null, commits: [] };
+  const from = worktree ? await worktreeBase(top, worktree) : await defaultBase(top, branch);
+  const counts = from && (await aheadBehind(top, from.head, head));
+  // Two histories with nothing in common have no counts worth reading.
+  const base = from && counts ? { ...from, ...counts } : null;
+  const commits = base?.ahead ? await readLog(top, BRANCH_COMMITS, [`${base.head}..${head}`, "--"]) : await readLog(top, LATEST_COMMITS, [head, "--", ...scope]);
+  return { branch, head, base, commits };
+}
+
+/** The base branch may have been deleted since: the thread then has none. */
+async function worktreeBase(top: string, worktree: ThreadWorktree) {
+  const head = await baseTip(top, worktree.baseRef);
+  return head && { ref: worktree.baseRef, head };
+}
+
+/** Commits on each side of two branches. Null when they share none. */
+async function aheadBehind(top: string, baseHead: string, head: string): Promise<{ ahead: number; behind: number } | null> {
+  const shared = await git(top, ["merge-base", baseHead, head], { env: LOCAL_OBJECTS, allowFail: true });
+  if (shared.code !== 0) return null;
+  const { stdout } = await git(top, ["rev-list", "--left-right", "--count", `${baseHead}...${head}`, "--"], { env: LOCAL_OBJECTS });
+  return parseLeftRight(stdout);
+}
+
+/** `git rev-list --left-right --count base...head`: what only the base has, then what only the branch has. */
+export function parseLeftRight(out: string): { ahead: number; behind: number } | null {
+  const m = /^(\d+)\s+(\d+)\s*$/.exec(out);
+  return m && { behind: Number(m[1]), ahead: Number(m[2]) };
+}
+
+const remoteNames = async (top: string) => (await git(top, ["remote"])).stdout.split("\n").map((r) => r.trim()).filter(Boolean);
+
+/** The remote a branch goes to, by name, or by its address for a branch that follows one. Null without any. */
+export async function remoteOf(top: string, branch: string | null): Promise<{ name: string; url: string } | null> {
+  const setting = async (key: string) => (await git(top, ["config", "--get", key], { allowFail: true })).stdout.trim();
+  const names = await remoteNames(top);
+  const asked = (branch && ((await setting(`branch.${branch}.pushRemote`)) || (await setting("remote.pushDefault")) || (await setting(`branch.${branch}.remote`)))) || "";
+  if (asked && !names.includes(asked) && /^[a-z+]+:\/\/|^[^@/]+@[^:/]+:/i.test(asked)) return { name: asked, url: asked };
+  const name = names.includes(asked) ? asked : names.includes("origin") ? "origin" : names[0];
+  if (!name) return null;
+  const url = await git(top, ["remote", "get-url", "--", name], { allowFail: true });
+  return { name, url: url.stdout.trim() };
+}
+
+/** The default branch of the remote, for a thread that works in the project folder. Null when `branch` is that one. */
+async function defaultBase(top: string, branch: string | null): Promise<{ ref: string; head: string } | null> {
+  const names = await remoteNames(top);
+  const name = names.includes("origin") ? "origin" : names[0];
+  const candidates: { ref: string; full: string; short: string }[] = [];
+  if (name) {
+    const prefix = `refs/remotes/${name}/`;
+    const named = (await git(top, ["symbolic-ref", "--quiet", `${prefix}HEAD`], { allowFail: true })).stdout.trim();
+    const shorts = [named.startsWith(prefix) ? named.slice(prefix.length) : "", "main", "master"].filter(Boolean);
+    candidates.push(...shorts.map((short) => ({ ref: `${name}/${short}`, full: prefix + short, short })));
+  }
+  candidates.push(...["main", "master"].map((short) => ({ ref: short, full: `refs/heads/${short}`, short })));
+  for (const { ref, full, short } of candidates) {
+    const head = (await git(top, ["show-ref", "--verify", "--hash", full], { allowFail: true })).stdout.trim();
+    if (head) return short === branch ? null : { ref, head };
+  }
+  return null;
 }
 
 /** Resolve the first parent ourselves, so every Git version compares a merge the same way. */
@@ -1215,15 +1293,20 @@ interface BranchTips {
 
 /** Resolve once. The count, file list, patch and action must not read different revisions of a moving ref. */
 async function branchTips(repo: string, { branch, baseRef }: ThreadWorktree): Promise<BranchTips> {
-  const [head, base] = await Promise.all([branchHead(repo, branch), branchHead(repo, baseRef)]);
+  const [head, base] = await Promise.all([branchHead(repo, branch), baseTip(repo, baseRef)]);
   if (!head) throw new GitError(`The thread branch ${branch} is no longer available.`);
   if (base) return { head, baseHead: base };
-  // A thread started on a detached HEAD stores the abbreviated commit instead.
-  if (/^[0-9a-f]{12,64}$/.test(baseRef)) {
-    const ids = (await git(repo, ["rev-parse", "--disambiguate=" + baseRef])).stdout.trim().split("\n");
-    if (ids.length === 1 && ids[0]?.startsWith(baseRef)) return { head, baseHead: ids[0] };
-  }
   throw new GitError(`The base of this thread (${baseRef}) is no longer available.`);
+}
+
+/** Commit of the base of a thread, null once it is gone. */
+async function baseTip(repo: string, baseRef: string): Promise<string | null> {
+  const base = await branchHead(repo, baseRef);
+  if (base) return base;
+  // A thread started on a detached HEAD stores the abbreviated commit instead.
+  if (!/^[0-9a-f]{12,64}$/.test(baseRef)) return null;
+  const ids = (await git(repo, ["rev-parse", "--disambiguate=" + baseRef])).stdout.trim().split("\n");
+  return ids.length === 1 && ids[0]?.startsWith(baseRef) ? ids[0] : null;
 }
 
 async function reviewedTips(repo: string, worktree: ThreadWorktree) {
@@ -1356,10 +1439,10 @@ export async function gitMerge(repo: string, worktree: ThreadWorktree, expected?
   return { base, commits };
 }
 
-/** Web page to open a pull request from `branch` into `base`, from a remote's URL. Null when unknown. */
-export function compareUrl(remote: string, base: string, branch: string): string | null {
+/** Host and path of a repository, from a remote's URL. Null for a folder, or anything else without a web page. */
+export function repoAddress(remote: string): { host: string; path: string } | null {
   let host: string;
-  let repoPath: string;
+  let path: string;
   const scp = /^(?:[^@/]+@)?([^:/]+):(?!\/)(.+)$/.exec(remote);
   if (/^[a-z+]+:\/\//i.test(remote)) {
     let url: URL;
@@ -1370,13 +1453,20 @@ export function compareUrl(remote: string, base: string, branch: string): string
     }
     if (url.protocol === "file:") return null;
     host = url.hostname;
-    repoPath = url.pathname;
+    path = url.pathname;
   } else if (scp) {
     host = scp[1]!;
-    repoPath = scp[2]!;
+    path = scp[2]!;
   } else return null;
-  repoPath = repoPath.replace(/^\/+/, "").replace(/\.git\/?$/, "").replace(/\/+$/, "");
-  if (!host || !repoPath) return null;
+  path = path.replace(/^\/+/, "").replace(/\.git\/?$/, "").replace(/\/+$/, "");
+  return host && path ? { host, path } : null;
+}
+
+/** Web page to open a pull request from `branch` into `base`, from a remote's URL. Null when unknown. */
+export function compareUrl(remote: string, base: string, branch: string): string | null {
+  const address = repoAddress(remote);
+  if (!address) return null;
+  const { host, path: repoPath } = address;
   const root = `https://${host}/${repoPath}`;
   const e = encodeURIComponent;
   if (/gitlab/i.test(host)) return `${root}/-/merge_requests/new?merge_request[source_branch]=${e(branch)}&merge_request[target_branch]=${e(base)}`;
@@ -1391,7 +1481,7 @@ export async function yumeStar(action: "check" | "star"): Promise<boolean> {
   return result?.code === 0;
 }
 
-function runTool(command: string, args: string[], cwd: string, timeoutMs = 60_000): Promise<GitResult | null> {
+export function runTool(command: string, args: string[], cwd: string, timeoutMs = 60_000): Promise<GitResult | null> {
   if (!resolveCommand(command)) return Promise.resolve(null);
   return new Promise((done) => {
     const child = spawnCommand(command, args, { cwd, env: childEnv({ GH_PROMPT_DISABLED: "1", GIT_TERMINAL_PROMPT: "0" }), stdio: ["ignore", "pipe", "pipe"] });
@@ -1423,7 +1513,7 @@ export async function gitPullRequest(worktree: ThreadWorktree, expectedHead?: st
   const tips = await branchTips(cwd, worktree);
   if (expectedHead && expectedHead !== tips.head) throw new GitError("The branch has changed. Review the commits again before pushing.");
   if (!(await countAhead(cwd, tips))) throw new GitError("Commit your changes first: this branch has nothing new yet.");
-  const remotes = (await git(cwd, ["remote"])).stdout.split("\n").map((r) => r.trim()).filter(Boolean);
+  const remotes = await remoteNames(cwd);
   const remote = remotes.includes("origin") ? "origin" : remotes[0];
   if (!remote) throw new GitError("This repository has no remote to push to.");
   // The remote gets the exact commit shown to the user even if another tool moves the local branch during push.

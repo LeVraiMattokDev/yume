@@ -28,7 +28,7 @@ import type { DaemonConfig } from "./config.ts";
 import type { DeviceService } from "./devices.ts";
 import type { McpManager } from "./mcp/manager.ts";
 import type { ProviderRegistry } from "./providers/registry.ts";
-import { GitError, committedDiff, gitBranch, gitCommit, gitCommitDiff, gitCommitFiles, gitDiff, gitDiscard, gitDiscardAll, gitHistory, gitLog, gitMerge, gitPullRequest, gitStatus, isGitRepo, openFolderInEditor, openInEditor, revealFolder, yumeStar, type GitHistory } from "./git.ts";
+import { GitError, committedDiff, gitBranch, gitCommit, gitCommitDiff, gitCommitFiles, gitDiff, gitDiscard, gitDiscardAll, gitHistory, gitLog, gitMerge, gitOverview, gitPullRequest, gitStatus, isGitRepo, openFolderInEditor, openInEditor, revealFolder, yumeStar, type ThreadHistory } from "./git.ts";
 import { handleYumeMcpRequest } from "./mcp/yume-server.ts";
 import type { Store } from "./store.ts";
 import type { TerminalManager } from "./terminal.ts";
@@ -39,6 +39,7 @@ import { listFolder, readPreview } from "./files.ts";
 import { findFiles, invalidateFileIndex } from "./find-files.ts";
 import { serveFrame } from "./frame.ts";
 import { sessionFor } from "./handoff.ts";
+import { PullRequests } from "./pull-request.ts";
 import { SendReceipts } from "./send-receipts.ts";
 import { searchMessages } from "./search.ts";
 import type { T3ImportService } from "./t3/import.ts";
@@ -183,7 +184,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       }
     }));
   /** History reads also work on archived threads and never trigger a status refresh. */
-  const readHistory = <T,>(threadId: string, read: (history: GitHistory) => Promise<T>) =>
+  const readHistory = <T,>(threadId: string, read: (history: ThreadHistory) => Promise<T>) =>
     gitAction(threadId, async (thread) => read(await gitHistory(requireProject(thread.projectId).path, thread)), false);
   /** The folder of a thread, opened in another app of this computer. */
   const openFolder = (threadId: string, open: (cwd: string) => Promise<void>) => {
@@ -198,6 +199,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     );
   };
 
+  const pullRequests = new PullRequests();
   const receipts = new SendReceipts(store);
   const handlers: Handlers = {
     "daemon.info": () => info,
@@ -315,6 +317,8 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     "threads.failure": (p) => ({ error: turns.lastFailure(requireThread(p.threadId)) }),
     "git.status": (p) => gitStatus(requireThread(p.threadId).cwd, { review: true }),
     "git.log": (p) => readHistory(p.threadId, gitLog),
+    "git.overview": (p) => readHistory(p.threadId, (history) => gitOverview(history, requireThread(p.threadId).worktree)),
+    "git.pullRequestStatus": (p) => readHistory(p.threadId, (history) => pullRequests.read(history, p.refresh)),
     "git.commitFiles": (p) => readHistory(p.threadId, (history) => gitCommitFiles(history, p.commit)),
     "git.commitDiff": (p) => readHistory(p.threadId, (history) => gitCommitDiff(history, p.commit, p.path, p)),
     "git.diff": (p) => {
@@ -349,7 +353,9 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     "github.yumeStar": async ({ action }) => config.mode === "local" && !config.enableMock && yumeStar(action),
     "git.pullRequest": (p) => gitChange(p.threadId, async (thread) => {
       const { worktree } = worktreeOf(thread);
-      return gitPullRequest({ ...worktree, path: await writableFolder(thread) }, p.expectedHead);
+      const opened = await gitPullRequest({ ...worktree, path: await writableFolder(thread) }, p.expectedHead);
+      pullRequests.forget();
+      return opened;
     }),
     "files.open": (p) => {
       if (config.mode !== "local") throw new RpcError("bad_request", "Files open on the computer running Yume only.");

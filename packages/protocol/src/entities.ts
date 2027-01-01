@@ -711,6 +711,65 @@ export interface GitDiff {
   images?: { before?: string; after?: string };
 }
 
+/** Where the thread's branch stands, beside its `GitStatus`. */
+export interface GitOverview {
+  /** Branch of these commits, null on a detached HEAD. */
+  branch: string | null;
+  /** Commit it is on, null before the first one. */
+  head: string | null;
+  /**
+   * What the branch is compared with: the base of a worktree, else the default branch of the remote.
+   * Null on that branch itself, or when there is none to compare with.
+   */
+  base: { ref: string; head: string; ahead: number; behind: number } | null;
+  /** The commits the base does not have, newest first and cut at 30, else the latest few. */
+  commits: GitLogEntry[];
+}
+
+export type PullRequestState = "draft" | "open" | "merged" | "closed";
+export type PullRequestReview = "approved" | "changes-requested" | "required";
+/** `skipped`: it ended without a verdict (skipped, neutral). */
+export type CheckState = "failed" | "running" | "passed" | "skipped";
+
+export interface PullRequestCheck {
+  name: string;
+  /** Workflow it belongs to, when it has one. */
+  group?: string;
+  state: CheckState;
+  /** Its page, always http or https. */
+  url?: string;
+  durationMs?: number;
+}
+
+export interface PullRequest {
+  number: number;
+  title: string;
+  url: string;
+  state: PullRequestState;
+  /** Null when nobody reviewed it and nobody has to. */
+  review: PullRequestReview | null;
+  /** It cannot be merged as it is. */
+  conflicts: boolean;
+  base: string;
+  /** Commit the remote has for it: behind the local one until a push. */
+  head: string;
+  additions: number;
+  deletions: number;
+  files: number;
+  checks: PullRequestCheck[];
+}
+
+/**
+ * The pull request of a thread's branch, or why there is none to show:
+ * `none`: no pull request for this branch. `no-remote`: nowhere to open one. `no-cli`: the GitHub CLI is not
+ * installed. `signed-out`: it has no account. `unsupported`: the remote is not on GitHub. `offline`: GitHub did
+ * not answer.
+ */
+export type PullRequestReport =
+  | { state: "found"; pullRequest: PullRequest }
+  | { state: "none" | "no-remote" | "no-cli" | "signed-out" | "unsupported" | "offline" }
+  | { state: "failed"; reason: string };
+
 /* ------------------------------------------------------------------ */
 /* Terminal                                                            */
 /* ------------------------------------------------------------------ */
