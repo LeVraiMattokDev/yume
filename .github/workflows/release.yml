@@ -1,5 +1,8 @@
 name: Release
 
+# Tag v* on main: builds the signed Windows installer and Linux AppImage, and publishes them in a
+# draft GitHub release with latest.json for the in-app updater. Pull requests touching the shell:
+# test build with a throwaway key, packages uploaded as workflow artifacts. See docs/RELEASING.md.
 on:
   push:
     tags: ["v*"]
@@ -38,6 +41,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     env:
       RELEASE: ${{ github.ref_type == 'tag' }}
+      # Dictation builds whisper.cpp. Left alone, it tunes itself for the runner (AVX-512) and
+      # crashes on most desktop processors: target AVX2 instead, which every x64 PC since 2015 has.
       GGML_NATIVE: "OFF"
       GGML_AVX: "ON"
       GGML_AVX2: "ON"
@@ -57,6 +62,8 @@ jobs:
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: apps/desktop/src-tauri -> target
+          # whisper-rs-sys does not rebuild when GGML_* change: a new key drops the cached build.
+          # The action adds the system and the job to the key: Windows and Linux never share a cache.
           key: ggml-avx2
       - name: Install system libraries
         if: runner.os == 'Linux'
@@ -135,6 +142,9 @@ jobs:
           pattern: Yume-Stable-*-x64
           merge-multiple: true
           path: installers
+      # Installed apps cannot download the addresses of a draft. Point each platform at the public file
+      # of the tag (https://github.com/OWNER/REPO/releases/download/vX.Y.Z/<installer>), which works
+      # once the release is published. Pull requests run this too, without uploading anything.
       - name: Validate both signed installers and generate the update manifest
         run: node scripts/stable-manifest.mjs installers > latest.json
       - name: Upload installers and manifest to the draft
