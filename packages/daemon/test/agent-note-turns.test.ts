@@ -79,6 +79,51 @@ describe("the note about the other providers, turn after turn", () => {
     expect((await send(thread)).sent).toContain("- claude-code (Claude Code): opus");
   });
 
+  // Claude Code and Codex get it beside the message too, but a resumed session only learns of a loss this way.
+  it.each(["gemini", "claude-code"])("%s gets it again after a compaction during a turn", async (providerId) => {
+    const thread = await create(providerId);
+    await send(thread);
+    expect((await send(thread)).sent).toBe("Go");
+
+    vi.mocked(daemon.providers.get(providerId)!.runTurn).mockImplementationOnce(async (ctx) => {
+      turns.push({ ctx, sent: withContext(ctx, false, false, providerId === "claude-code") });
+      ctx.emit({ type: "compaction", status: "done" });
+    });
+    expect((await send(thread)).sent).toBe("Go");
+    const after = await send(thread);
+    expect(after.sent).toBe(`${after.ctx.instructions}\n\nGo`);
+    // Once: the session has it again.
+    expect((await send(thread)).sent).toBe("Go");
+  });
+
+  it.each(["gemini", "claude-code"])("%s gets it again when the turn that gave it compacted", async (providerId) => {
+    const thread = await create(providerId);
+    vi.mocked(daemon.providers.get(providerId)!.runTurn).mockImplementationOnce(async (ctx) => {
+      ctx.emit({ type: "session", sessionId: `session-${ctx.threadId}` });
+      turns.push({ ctx, sent: withContext(ctx, true, false, providerId === "claude-code") });
+      ctx.emit({ type: "compaction", status: "done" });
+    });
+    await send(thread);
+    const after = await send(thread);
+    expect(after.sent).toBe(`${after.ctx.instructions}\n\nGo`);
+  });
+
+  it.each(["gemini", "claude-code"])("%s gets it again after a compaction asked for", async (providerId) => {
+    const adapter = daemon.providers.get(providerId)!;
+    adapter.descriptor.capabilities = { ...adapter.descriptor.capabilities, compact: true };
+    const thread = await create(providerId);
+    await send(thread);
+    expect((await send(thread)).sent).toBe("Go");
+
+    vi.mocked(adapter.runTurn).mockImplementationOnce(async (ctx) => {
+      ctx.emit({ type: "compaction", status: "done" });
+    });
+    expect((await client.call("threads.compact", { threadId: thread.id })).outcome).toBe("done");
+    const after = await send(thread);
+    expect(after.sent).toBe(`${after.ctx.instructions}\n\nGo`);
+    expect((await send(thread)).sent).toBe("Go");
+  });
+
   it("follows the global setting, which no thread can lift", async () => {
     await client.call("settings.update", { crossProvider: false });
     const thread = await create("claude-code");
