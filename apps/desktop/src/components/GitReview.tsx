@@ -201,7 +201,7 @@ export function GitReview({ threadId, committedFiles, working, commit }: ReviewP
   );
 }
 
-function Counts({ additions, deletions }: { additions: number | null; deletions: number | null }) {
+export function Counts({ additions, deletions }: { additions: number | null; deletions: number | null }) {
   return (
     <span className="shrink-0 font-mono text-2xs font-normal tabular-nums">
       {(additions ?? 0) > 0 && <span className="text-leaf-ink">+{additions}</span>} {(deletions ?? 0) > 0 && <span className="text-ember-ink">−{deletions}</span>}

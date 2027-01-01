@@ -115,6 +115,7 @@ export function ThreadView({ thread }: { thread: Thread }) {
             onClick={() => togglePanel("tools")}
             label={changes ? `${t.tools.label}, ${t.thread.changes(changes)}` : t.tools.label}
             caption={t.tools.label}
+            keys="Mod+Alt+B"
             badge={changes || undefined}
           >
             <IconPanel width={18} height={18} />

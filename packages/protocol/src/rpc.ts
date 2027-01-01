@@ -13,6 +13,7 @@ import type {
   GitDiff,
   GitFileChange,
   GitLogEntry,
+  GitOverview,
   GitStatus,
   McpServerInfo,
   McpToolInfo,
@@ -22,6 +23,7 @@ import type {
   Project,
   ProviderInfo,
   ProviderUsage,
+  PullRequestReport,
   Settings,
   TerminalSession,
   TerminalSummary,
@@ -250,6 +252,10 @@ export const rpcParamSchemas = {
   }),
   /** Worktree thread: commits ahead of its base branch, and the files they change. */
   "git.branch": z.object({ threadId: id }),
+  /** Any thread of a repository, archived ones too: its branch against its base, and its latest commits. */
+  "git.overview": z.object({ threadId: id }),
+  /** The pull request of the thread's branch, read with the GitHub CLI. Kept a few seconds unless `refresh`. */
+  "git.pullRequestStatus": z.object({ threadId: id, refresh: z.boolean().optional() }),
   /** Worktree thread: merges its branch into the base branch, in the project folder. */
   "git.merge": z.object({ threadId: id, expected: z.object({ head: commitId, baseHead: commitId }).optional() }),
   "github.yumeStar": z.object({ action: z.enum(["check", "star"]) }),
@@ -518,6 +524,8 @@ export interface RpcResults {
   "git.commit": { commit: string; files: number };
   /** Older daemons may omit the reviewed tips or the file list. */
   "git.branch": { ahead: number; base: string; branch: string; files?: GitFileChange[]; head?: string; baseHead?: string };
+  "git.overview": GitOverview;
+  "git.pullRequestStatus": PullRequestReport;
   "git.merge": { base: string; commits: number };
   "github.yumeStar": boolean;
   "git.pullRequest": { url: string; created: boolean };

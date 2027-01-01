@@ -9,7 +9,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { delimiter, join, resolve } from "node:path";
 
 const windows = process.platform === "win32";
 const repo = resolve(import.meta.dirname, "..");
@@ -38,8 +38,14 @@ function agent(name, version) {
 }
 
 const missing = join(home, "bin/none");
+/** What `demo-branch.mjs` leaves for the stand-in of the GitHub CLI. */
+const pulls = join(home, "pulls.json");
+const gh = [process.execPath, join(repo, "scripts/demo-gh.mjs"), pulls].map((part) => `"${part}"`).join(" ");
+writeFileSync(join(home, "bin", windows ? "gh.cmd" : "gh"), windows ? `@${gh} %*\r\n` : `#!/bin/sh\nexec ${gh} "$@"\n`, { mode: 0o755 });
+const pathKey = Object.keys(process.env).find((key) => key.toUpperCase() === "PATH") ?? "PATH";
 const env = {
   ...process.env,
+  [pathKey]: join(home, "bin") + delimiter + (process.env[pathKey] ?? ""),
   HOME: home,
   USERPROFILE: home,
   APPDATA: join(home, "AppData/Roaming"),
@@ -56,6 +62,7 @@ const env = {
   YUME_DEMO_SITE_PORT: "5183",
   YUME_DEMO_PROJECT: project,
   YUME_DEMO_PROJECT_2: portfolio,
+  YUME_DEMO_PULLS: pulls,
   YUME_CLAUDE_BIN: agent("claude", "2.1.356 (Claude Code)"),
   YUME_CODEX_BIN: agent("codex", "codex-cli 0.179.0"),
   YUME_GEMINI_BIN: agent("gemini", "0.74.1"),

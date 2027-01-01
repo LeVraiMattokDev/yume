@@ -19,7 +19,7 @@ import { Welcome } from "./components/Welcome.tsx";
 import { modalOpen, PanelClosing } from "./components/Modal.tsx";
 import { useT } from "./i18n/index.ts";
 import { inOrder } from "./lib/baku.ts";
-import { hasMod } from "./lib/kbd.ts";
+import { hasMod, isMac } from "./lib/kbd.ts";
 import { readSidebarWidth, saveSidebarWidth, sidebarLimit, SIDEBAR_DEFAULT, SIDEBAR_MIN, SIDEBAR_RAIL, toolsLimit } from "./lib/layout.ts";
 import { standIn } from "./lib/sidebar.ts";
 import { escapeStopsAgent, FOCUS_COMPOSER_EVENT, goesToComposer, isComposing, isTypingTarget, pickThread } from "./lib/shortcuts.ts";
@@ -61,7 +61,7 @@ const ConnectDialog = lazy(() => import("./components/ConnectDialog.tsx").then((
 const ShortcutsOverlay = lazy(() => import("./components/ShortcutsOverlay.tsx").then((m) => ({ default: m.ShortcutsOverlay })));
 
 /** Mod+Shift+letter opens a tool (or closes it when already in front). */
-const TOOL_KEYS: Record<string, Tool> = { e: "files", b: "browser", g: "git", p: "artifacts" };
+const TOOL_KEYS: Record<string, Tool> = { o: "overview", e: "files", b: "browser", g: "git", p: "artifacts" };
 
 /** Whether the Bakus are on screen: all of them, or the room of one. */
 const amongBakus = () => {
@@ -217,8 +217,10 @@ export function App() {
       const focused = document.activeElement;
       const terminalKey = e.ctrlKey && (e.key === "`" || e.code === "Backquote");
       const tool = mod && e.shiftKey && !e.altKey ? TOOL_KEYS[key] : undefined;
+      // On a Mac, Option writes another letter: the key itself tells. AltGr is no shortcut.
+      const toolsKey = mod && e.altKey && !e.shiftKey && !e.getModifierState("AltGraph") && (key === "b" || (isMac && e.code === "KeyB"));
       // Shell shortcuts stay in the terminal. Only panel switches work over it.
-      if (focused?.closest(".xterm") && !terminalKey && !tool) return;
+      if (focused?.closest(".xterm") && !terminalKey && !tool && !toolsKey) return;
       // Anything over the app (Settings, MCP, a dialog) keeps the keyboard: shortcuts wait behind it.
       const blocked = Boolean(s.screen || s.mcpOpen || s.connectOpen || modalOpen());
 
@@ -260,6 +262,9 @@ export function App() {
       } else if (mod && e.shiftKey && !e.altKey && key === "a") {
         e.preventDefault();
         if (!e.repeat) archiveOnScreen();
+      } else if (toolsKey) {
+        e.preventDefault();
+        if (!e.repeat && s.activeThreadId && !phone && !amongBakus()) togglePanel("tools");
       } else if (tool) {
         e.preventDefault();
         if (s.activeThreadId && !amongBakus()) openTool(tool);
