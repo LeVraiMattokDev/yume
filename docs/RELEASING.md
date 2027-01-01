@@ -14,9 +14,9 @@ Installed apps read `https://github.com/LeVraiMattokDev/yume/releases/latest/dow
 
 The [Nightly workflow](../.github/workflows/nightly.yml) builds every push to `main`. For another branch, start it by hand from the Actions page. It adds a `-nightly.g<short SHA>` suffix to the app and daemon versions on the runner. Artifacts stay in Actions for seven days.
 
-Only `main` uses the release signing credentials below. The publish job checks that the commit is still the head of `main`, then uploads the installer and finally `latest.json` to the rolling `nightly` prerelease. Keep this release marked as a prerelease to exclude it from Stable. A stable release containing the channel picker is needed for existing users to opt in. To test, switch channels in Settings > About, install a build, check its commit ID and switch back to Stable.
+Only `main` uses the release signing credentials below. The publish job checks that the commit is still the head of `main`, then uploads the Windows installer and Linux x86_64 AppImage before publishing a shared `latest.json` with both signatures to the rolling `nightly` prerelease. Keep this release marked as a prerelease to exclude it from Stable. A stable release containing the channel picker is needed for existing users to opt in. To test, switch channels in Settings > About, install a build, check its commit ID and switch back to Stable.
 
-To opt in before the first stable release with the picker, close Yume and install the Windows setup file from the latest successful Nightly run on main. With no saved preference, this build follows Nightly immediately.
+To opt in before the first stable release with the picker, close Yume and run the Windows installer or make the Linux AppImage executable and launch it from a writable directory. Use the assets from the rolling [Nightly release](https://github.com/LeVraiMattokDev/yume/releases/tag/nightly). With no saved preference, this build follows Nightly immediately.
 
 Other branches produce isolated preview installers without signing credentials or automatic updates. Only install builds from trusted branches.
 
