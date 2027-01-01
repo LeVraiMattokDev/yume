@@ -66,7 +66,7 @@ const env = {
   YUME_CLAUDE_BIN: agent("claude", "2.1.356 (Claude Code)"),
   YUME_CODEX_BIN: agent("codex", "codex-cli 0.179.0"),
   YUME_GEMINI_BIN: agent("gemini", "0.74.1"),
-  YUME_CURSOR_BIN: missing,
+  YUME_CURSOR_BIN: agent("cursor-agent", "2026.12.29-c9d2c23"),
   YUME_AGY_BIN: missing,
   YUME_VIBE_ACP_BIN: missing,
 };
