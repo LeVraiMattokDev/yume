@@ -265,7 +265,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       bus.publish({ type: "thread.updated", thread });
       return thread;
     },
-    "threads.agentNote": async (p) => ({ text: await turns.agentNote(requireThread(p.threadId).id) }),
+    "threads.agentNote": async (p) => ({ text: await turns.agentNote(requireOwnThread(p.threadId).id) }),
     "threads.settle": (p) => threads.settle(requireOwnThread(p.threadId).id, p.removeWorktree),
     "threads.delete": async (p) => {
       const left = await threads.delete(requireOwnThread(p.threadId).id);

@@ -574,6 +574,7 @@ describe.skipIf(!findBrowser())("Bakus", { timeout: 60_000 }, () => {
 
     await expect(client.call("threads.delete", { threadId })).rejects.toThrow(/conversation of a Baku/);
     await expect(client.call("threads.settle", { threadId, removeWorktree: false })).rejects.toThrow(/conversation of a Baku/);
+    await expect(client.call("threads.agentNote", { threadId })).rejects.toThrow(/conversation of a Baku/);
     await expect(client.call("threads.update", { threadId, providerId: "cursor-nope" })).rejects.toThrow(/Unknown provider/);
   });
 
