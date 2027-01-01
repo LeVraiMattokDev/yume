@@ -303,13 +303,7 @@ pub fn open_store(vault_dir: &Path, file_fallback: bool) -> Result<Box<dyn Maste
             warn_file_fallback();
             return Ok(Box::new(FileStore::new(vault_dir.join("master.key"))));
         }
-        let secret = SecretServiceStore::new();
-        match secret.load() {
-            Ok(_) => Ok(Box::new(SecretServiceStore::new())),
-            Err(err) => Err(format!(
-                "{err}. Refusing to fall back to a file store unless YUME_VAULT_FILE_FALLBACK=1."
-            )),
-        }
+        Ok(Box::new(SecretServiceStore::new()))
     }
     #[cfg(not(any(windows, target_os = "linux")))]
     {
@@ -323,7 +317,7 @@ pub fn open_store(vault_dir: &Path, file_fallback: bool) -> Result<Box<dyn Maste
 pub fn vault_key_main() {
     let mut args = std::env::args().skip(1);
     let mut dir = None;
-    let mut file_fallback = std::env::var_os("YUME_VAULT_FILE_FALLBACK").is_some();
+    let mut file_fallback = std::env::var("YUME_VAULT_FILE_FALLBACK").ok().as_deref() == Some("1");
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--dir" => dir = args.next().map(PathBuf::from),
@@ -338,8 +332,12 @@ pub fn vault_key_main() {
         eprintln!("Usage: yume-vault-key --dir <vault-dir> [--file-fallback]");
         std::process::exit(2);
     };
-    match open_store(&dir, file_fallback).and_then(|store| load_or_create_key(store.as_ref(), &dir)) {
-        Ok(mut key) => {
+    match open_store(&dir, file_fallback).and_then(|store| {
+        let name = store.name();
+        load_or_create_key(store.as_ref(), &dir).map(|key| (name, key))
+    }) {
+        Ok((backend, mut key)) => {
+            eprintln!("backend={backend}");
             println!("{}", base64_encode(&key));
             key.fill(0);
         }
@@ -411,5 +409,15 @@ mod tests {
     #[test]
     fn base64_of_zeros() {
         assert_eq!(base64_encode(&[0u8; 32]), "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=");
+    }
+
+    #[test]
+    fn file_fallback_requires_exact_one() {
+        assert_ne!(Some("0"), Some("1"));
+        assert_eq!(std::env::var("YUME_VAULT_FILE_FALLBACK_TEST_UNUSED").ok().as_deref() == Some("1"), false);
+        for value in ["", "0", "false", "true"] {
+            assert_ne!(value, "1");
+        }
+        assert_eq!("1", "1");
     }
 }

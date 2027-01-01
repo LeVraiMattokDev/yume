@@ -96,12 +96,15 @@ function fileMaster(dir) {
   return { backend: "file", master };
 }
 
+const SECRET_ATTRS = ["service", "ch.mattok.yume.vault", "username", "master", "target", "default"];
+
 function helperMaster(dir, fileFallback, env) {
   const helper = helperPath(env);
   if (!helper) return null;
   const args = ["--dir", dir];
   if (fileFallback) args.push("--file-fallback");
   const result = spawnSync(helper, args, { encoding: "utf8", timeout: 15000 });
+  if (result.stderr) process.stderr.write(result.stderr);
   if (result.status !== 0) {
     const detail = (result.stderr || "").trim();
     throw new Error(detail || "Vault key helper failed.");
@@ -109,11 +112,12 @@ function helperMaster(dir, fileFallback, env) {
   const line = (result.stdout || "").trim();
   const master = Buffer.from(line, "base64");
   if (master.length !== 32) throw new Error("Vault key helper returned an unreadable master key.");
-  return { backend: fileFallback ? "file" : platform() === "linux" ? "secret-service" : "dpapi", master };
+  const reported = /backend=([a-z-]+)/.exec(result.stderr || "");
+  return { backend: reported ? reported[1] : fileFallback ? "file" : platform() === "linux" ? "secret-service" : "dpapi", master };
 }
 
 function secretToolLookup() {
-  const lookup = spawnSync("secret-tool", ["lookup", "service", "ch.mattok.yume.vault", "account", "master"], {
+  const lookup = spawnSync("secret-tool", ["lookup", ...SECRET_ATTRS], {
     encoding: "utf8",
     timeout: 8000,
   });
@@ -123,7 +127,8 @@ function secretToolLookup() {
     if (master.length !== 32) throw new Error("Secret Service master key is unreadable.");
     return { available: true, master };
   }
-  if (lookup.status === 1 && !lookup.stdout) return { available: true };
+  const stderr = (lookup.stderr || "").toLowerCase();
+  if (lookup.status === 1 && !lookup.stdout && !stderr) return { available: true };
   if (lookup.error || lookup.status === null) return { available: false };
   throw new Error("Secret Service lookup failed.");
 }
@@ -133,11 +138,15 @@ function secretToolCreate(dir) {
   const master = randomBytes(32);
   const stored = spawnSync(
     "secret-tool",
-    ["store", "--label=Yume vault master", "service", "ch.mattok.yume.vault", "account", "master"],
+    ["store", "--label=Yume vault master", ...SECRET_ATTRS, "application", "rust-keyring"],
     { encoding: "utf8", input: master.toString("hex"), timeout: 8000 },
   );
   if (stored.status !== 0) throw new Error("Secret Service could not store the vault master key.");
   return { backend: "secret-service", master };
+}
+
+export function wantsFileFallback({ selfTest = false, env = process.env } = {}) {
+  return selfTest || env.YUME_VAULT_FILE_FALLBACK === "1";
 }
 
 /**

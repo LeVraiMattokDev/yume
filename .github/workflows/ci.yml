@@ -132,6 +132,10 @@ jobs:
         working-directory: apps/desktop/src-tauri
         run: cargo check --locked --all-targets
 
+      - name: Test
+        working-directory: apps/desktop/src-tauri
+        run: cargo test --locked --lib
+
   linux:
     name: Desktop bundle (Linux)
     runs-on: ubuntu-latest

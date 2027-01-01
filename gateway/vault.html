@@ -69,14 +69,15 @@
     </div>
   </main>
   <script>
+    /*YUME_VAULT_TOKEN*/
+    const token = window.__YUME_VAULT_TOKEN || "";
     const status = document.getElementById("status");
     const list = document.getElementById("list");
     const secret = document.getElementById("secret");
     async function api(payload) {
       const response = await fetch("/api", {
         method: "POST",
-        credentials: "same-origin",
-        headers: { "content-type": "application/json" },
+        headers: { "content-type": "application/json", "x-yume-vault-token": token },
         body: JSON.stringify(payload),
       });
       const data = await response.json();

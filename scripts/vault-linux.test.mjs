@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { helperOverrideAllowed, loadOrCreateMaster, vaultDir, vaultHasData } from "../gateway/store.mjs";
+import { helperOverrideAllowed, loadOrCreateMaster, vaultDir, vaultHasData, wantsFileFallback } from "../gateway/store.mjs";
 
 test("Linux vault directory follows XDG_DATA_HOME", { skip: process.platform === "win32" }, () => {
   const previous = process.env.XDG_DATA_HOME;
@@ -49,3 +49,11 @@ test("YUME_VAULT_KEY_HELPER is ignored outside tests", { skip: process.platform 
   assert.equal(loaded.master.length, 32);
 });
 
+test("file fallback requires exact YUME_VAULT_FILE_FALLBACK=1", () => {
+  assert.equal(wantsFileFallback({ env: {} }), false);
+  assert.equal(wantsFileFallback({ env: { YUME_VAULT_FILE_FALLBACK: "" } }), false);
+  assert.equal(wantsFileFallback({ env: { YUME_VAULT_FILE_FALLBACK: "0" } }), false);
+  assert.equal(wantsFileFallback({ env: { YUME_VAULT_FILE_FALLBACK: "false" } }), false);
+  assert.equal(wantsFileFallback({ env: { YUME_VAULT_FILE_FALLBACK: "1" } }), true);
+  assert.equal(wantsFileFallback({ selfTest: true, env: {} }), true);
+});

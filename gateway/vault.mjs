@@ -2,20 +2,21 @@
 // Linux (and other non-Windows) vault. Windows keeps Vault.ps1 and DPAPI.
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { chmodSync, createReadStream, existsSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { dirname, join } from "node:path";
-import { pathToFileURL } from "node:url";
 import { fileURLToPath } from "node:url";
-import { currentUser, isRoot, loadOrCreateMaster, lockVaultDir, vaultDir } from "./store.mjs";
+import { currentUser, isRoot, loadOrCreateMaster, lockVaultDir, vaultDir, wantsFileFallback } from "./store.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const args = new Set(process.argv.slice(2));
+const argv = process.argv.slice(2);
+const args = new Set(argv);
 const selfTest = args.has("--self-test");
-const previewIdx = process.argv.indexOf("--preview");
-const previewPath = previewIdx >= 0 ? process.argv[previewIdx + 1] : null;
-const agentIdx = process.argv.indexOf("--agent-user");
-const agentUser = agentIdx >= 0 ? process.argv[agentIdx + 1] : process.env.YUME_AGENT_USER;
+const previewIdx = argv.indexOf("--preview");
+const previewPath = previewIdx >= 0 ? argv[previewIdx + 1] : null;
+const agentIdx = argv.indexOf("--agent-user");
+const agentUser = agentIdx >= 0 ? argv[agentIdx + 1] : process.env.YUME_AGENT_USER;
+const allowSameUser = args.has("--allow-same-user");
 
 if (process.platform !== "win32") process.umask(0o077);
 
@@ -24,26 +25,73 @@ if (process.platform === "win32" && !selfTest) {
   process.exit(1);
 }
 
+function uidOf(name) {
+  const passwd = readFileSync("/etc/passwd", "utf8");
+  for (const line of passwd.split("\n")) {
+    const [user, , uid] = line.split(":");
+    if (user === name) return Number(uid);
+  }
+  throw new Error("Unknown agent account: " + name);
+}
+
+function assertNotAgentWritable(path, agentUid) {
+  const st = statSync(path);
+  if (agentUid !== undefined && st.uid === agentUid) {
+    throw new Error("The vault directory is owned by the agent account.");
+  }
+  if ((st.mode & 0o022) !== 0) {
+    throw new Error("The vault directory is writable by group or others.");
+  }
+}
+
 if (!selfTest) {
   if (isRoot()) {
     console.error("Open the vault as a standard account, without elevation.");
     process.exit(1);
   }
-  if (agentUser && agentUser === currentUser()) {
-    console.error("The vault and the agents must use distinct accounts.");
+  if (!agentUser && !allowSameUser) {
+    console.error("Indicate the agent account with --agent-user.");
     process.exit(1);
+  }
+  if (agentUser) {
+    let agentUid;
+    try {
+      agentUid = uidOf(agentUser);
+    } catch (err) {
+      console.error(err.message);
+      process.exit(1);
+    }
+    if (agentUid === process.getuid() && !allowSameUser) {
+      console.error("The vault and the agents must use distinct accounts.");
+      process.exit(1);
+    }
+  }
+  if (allowSameUser) {
+    console.error("Warning: --allow-same-user disables account isolation.");
   }
 }
 
 const dir = vaultDir({ test: selfTest });
 lockVaultDir(dir);
-
-function nodeBinary() {
-  return process.execPath;
+if (!selfTest) {
+  try {
+    const agentUid = agentUser ? uidOf(agentUser) : undefined;
+    assertNotAgentWritable(dir, agentUid);
+    const install = statSync(here);
+    if (agentUid !== undefined && install.uid === agentUid) {
+      throw new Error("The vault program directory is owned by the agent account.");
+    }
+    if ((install.mode & 0o002) !== 0) {
+      throw new Error("The vault program directory is writable by others.");
+    }
+  } catch (err) {
+    console.error(err.message);
+    process.exit(1);
+  }
 }
 
 function startProxy() {
-  const child = spawn(nodeBinary(), [join(here, "main.mjs")], {
+  const child = spawn(process.execPath, [join(here, "main.mjs")], {
     cwd: dir,
     stdio: ["pipe", "pipe", "pipe"],
     env: {
@@ -58,162 +106,190 @@ function startProxy() {
   return child;
 }
 
-function readLine(child, timeoutMs = 8000) {
-  return new Promise((resolve, reject) => {
-    let buf = child.stdout.readableLength ? child.stdout.read()?.toString("utf8") ?? "" : "";
-    const finish = (err, line) => {
-      clearTimeout(timer);
-      child.stdout.off("data", onData);
-      child.off("exit", onExit);
-      if (err) reject(err);
-      else resolve(line);
-    };
-    const onData = (chunk) => {
-      buf += chunk.toString("utf8");
-      const nl = buf.indexOf("\n");
-      if (nl >= 0) {
-        const rest = buf.slice(nl + 1);
-        if (rest) child.stdout.unshift(Buffer.from(rest));
-        finish(null, buf.slice(0, nl));
-      }
-    };
-    const onExit = () => finish(new Error("Proxy unavailable. Check Node.js and port 8787."));
-    const timer = setTimeout(() => finish(new Error("Proxy unavailable. Check Node.js and port 8787.")), timeoutMs);
-    const nl = buf.indexOf("\n");
-    if (nl >= 0) {
-      finish(null, buf.slice(0, nl));
-      return;
-    }
-    child.stdout.on("data", onData);
-    child.once("exit", onExit);
-  });
-}
+/** One stdout reader and a FIFO so overlapping admin calls cannot swap replies. */
+class ProxyPipe {
+  constructor(child) {
+    this.child = child;
+    this.buf = "";
+    this.waiters = [];
+    this.queue = Promise.resolve();
+    this.closed = false;
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (chunk) => this.#onData(chunk));
+    child.on("exit", () => this.#failAll(new Error("Proxy unavailable. Check Node.js and port 8787.")));
+  }
 
-function ask(child, payload) {
-  const pending = readLine(child);
-  child.stdin.write(JSON.stringify(payload) + "\n");
-  return pending.then((line) => JSON.parse(line));
+  #onData(chunk) {
+    this.buf += chunk;
+    while (this.waiters.length) {
+      const nl = this.buf.indexOf("\n");
+      if (nl < 0) return;
+      const line = this.buf.slice(0, nl);
+      this.buf = this.buf.slice(nl + 1);
+      const waiter = this.waiters.shift();
+      clearTimeout(waiter.timer);
+      waiter.resolve(line);
+    }
+  }
+
+  #failAll(err) {
+    this.closed = true;
+    for (const waiter of this.waiters) {
+      clearTimeout(waiter.timer);
+      waiter.reject(err);
+    }
+    this.waiters = [];
+  }
+
+  readLine(timeoutMs = 8000) {
+    if (this.closed) return Promise.reject(new Error("Proxy unavailable. Check Node.js and port 8787."));
+    const nl = this.buf.indexOf("\n");
+    if (nl >= 0) {
+      const line = this.buf.slice(0, nl);
+      this.buf = this.buf.slice(nl + 1);
+      return Promise.resolve(line);
+    }
+    return new Promise((resolve, reject) => {
+      const waiter = {
+        resolve,
+        reject,
+        timer: setTimeout(() => {
+          this.waiters = this.waiters.filter((item) => item !== waiter);
+          reject(new Error("Proxy unavailable. Check Node.js and port 8787."));
+        }, timeoutMs),
+      };
+      this.waiters.push(waiter);
+    });
+  }
+
+  ask(payload) {
+    const run = async () => {
+      if (this.closed) throw new Error("Proxy unavailable. Check Node.js and port 8787.");
+      const pending = this.readLine();
+      this.child.stdin.write(JSON.stringify(payload) + "\n");
+      return JSON.parse(await pending);
+    };
+    const next = this.queue.then(run, run);
+    this.queue = next.catch(() => {});
+    return next;
+  }
 }
 
 async function boot() {
   const { master, backend } = loadOrCreateMaster({
     dir,
-    fileFallback: selfTest || process.env.YUME_VAULT_FILE_FALLBACK === "1" || !process.env.DBUS_SESSION_BUS_ADDRESS,
+    fileFallback: wantsFileFallback({ selfTest, env: process.env }),
   });
   const child = startProxy();
+  const pipe = new ProxyPipe(child);
   child.stdin.write(master.toString("base64") + "\n");
   master.fill(0);
-  const first = await readLine(child);
+  const first = await pipe.readLine();
   if (first !== '{"ok":true}') throw new Error("Proxy unavailable. Check Node.js and port 8787.");
   lockVaultDir(dir);
-  return { child, backend };
+  return { child, pipe, backend };
 }
 
-async function manage(child, payload) {
-  const result = await ask(child, payload);
+async function manage(pipe, payload) {
+  const result = await pipe.ask(payload);
   if (!result.ok) throw new Error("denied");
   return result.grants;
 }
 
-function cookieToken(req) {
-  const raw = req.headers.cookie || "";
-  const match = /(?:^|;\s*)yume_vault=([0-9a-f]{32})(?:;|$)/.exec(raw);
-  return match ? match[1] : "";
+function securityHeaders(extra = {}) {
+  return {
+    "cache-control": "no-store",
+    "x-frame-options": "DENY",
+    "content-security-policy": "frame-ancestors 'none'",
+    "referrer-policy": "no-referrer",
+    ...extra,
+  };
 }
 
-function serveUi(child, token, nonce) {
-  const html = join(here, "vault.html");
+function authenticatedHtml(token) {
+  const html = readFileSync(join(here, "vault.html"), "utf8");
+  return html.replace("/*YUME_VAULT_TOKEN*/", `window.__YUME_VAULT_TOKEN = ${JSON.stringify(token)};`);
+}
+
+function serveUi(pipe, token, nonce) {
   let nonceOpen = true;
-  return createServer(async (req, res) => {
+  let liveToken = token;
+  const server = createServer(async (req, res) => {
+    const port = req.socket.localPort;
+    const expectedHost = "127.0.0.1:" + port;
+    const expectedOrigin = "http://" + expectedHost;
     const host = req.headers.host || "";
     const origin = req.headers.origin;
-    if (!host.startsWith("127.0.0.1:")) {
-      res.writeHead(403).end();
-      return;
-    }
+    const deny = (code = 403) => {
+      res.writeHead(code, securityHeaders({ "content-type": "application/json" })).end('{"ok":false}');
+    };
+    if (host !== expectedHost) return deny();
+
     if (req.method === "POST" && req.url === "/bootstrap") {
-      // The 0600 bootstrap page is opened as file://, so Origin is null.
-      if (origin && origin !== "null" && origin !== "http://" + host) {
-        res.writeHead(403).end();
-        return;
-      }
+      // Top-level form POST from the 0600 file may send Origin: null. No CORS headers.
+      if (origin && origin !== "null" && origin !== expectedOrigin) return deny();
       const chunks = [];
       let size = 0;
       for await (const chunk of req) {
         size += chunk.length;
-        if (size > 4096) {
-          res.writeHead(403).end();
-          return;
-        }
+        if (size > 4096) return deny();
         chunks.push(chunk);
       }
-      try {
-        const payload = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-        if (!nonceOpen || payload.nonce !== nonce) throw new Error("denied");
-        nonceOpen = false;
-        res.writeHead(200, {
-          "content-type": "application/json",
-          "cache-control": "no-store",
-          "set-cookie": `yume_vault=${token}; HttpOnly; SameSite=Strict; Path=/`,
-        });
-        res.end('{"ok":true}');
-      } catch {
-        res.writeHead(403, { "content-type": "application/json" }).end('{"ok":false}');
-      }
+      const body = Buffer.concat(chunks).toString("utf8");
+      const posted = new URLSearchParams(body).get("nonce");
+      if (!nonceOpen || posted !== nonce) return deny();
+      nonceOpen = false;
+      res.writeHead(200, securityHeaders({ "content-type": "text/html; charset=utf-8" }));
+      res.end(authenticatedHtml(liveToken));
       return;
     }
-    if (origin && origin !== "http://" + host) {
-      res.writeHead(403).end();
+
+    if (origin !== expectedOrigin) return deny();
+
+    if (req.method === "GET" && req.url === "/") {
+      res.writeHead(200, securityHeaders({ "content-type": "text/html; charset=utf-8" }));
+      res.end("<!DOCTYPE html><html lang=\"en\"><body><p>Open the vault bootstrap file.</p></body></html>");
       return;
     }
-    if (req.method === "GET" && (req.url === "/" || req.url?.startsWith("/?"))) {
-      res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
-      createReadStream(html).pipe(res);
-      return;
-    }
+
     if (req.method === "POST" && req.url === "/api") {
-      if (cookieToken(req) !== token) {
-        res.writeHead(403, { "content-type": "application/json" }).end('{"ok":false}');
-        return;
-      }
+      const header = req.headers["x-yume-vault-token"];
+      if (!liveToken || header !== liveToken) return deny();
       const chunks = [];
       let size = 0;
       for await (const chunk of req) {
         size += chunk.length;
-        if (size > 65536) {
-          res.writeHead(403).end();
-          return;
-        }
+        if (size > 65536) return deny();
         chunks.push(chunk);
       }
       try {
         const payload = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-        const grants = await manage(child, payload);
-        res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" });
+        const grants = await manage(pipe, payload);
+        res.writeHead(200, securityHeaders({ "content-type": "application/json" }));
         res.end(JSON.stringify({ ok: true, grants }));
       } catch {
-        res.writeHead(403, { "content-type": "application/json" }).end('{"ok":false}');
+        deny();
       }
       return;
     }
-    res.writeHead(404).end();
+    deny(404);
   });
+  server.expire = () => {
+    liveToken = "";
+    nonceOpen = false;
+  };
+  return server;
 }
 
 function writeBootstrap(port, nonce) {
   const file = join(dir, "vault-open.html");
   const html = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Yume vault</title></head><body>
 <p>Opening the local vault.</p>
-<script>
-fetch("http://127.0.0.1:${port}/bootstrap", {
-  method: "POST",
-  headers: { "content-type": "application/json" },
-  body: JSON.stringify({ nonce: ${JSON.stringify(nonce)} }),
-}).then((response) => {
-  if (!response.ok) throw new Error("denied");
-  location.replace("http://127.0.0.1:${port}/");
-}).catch(() => { document.body.textContent = "Could not open the vault."; });
-</script>
+<form method="POST" action="http://127.0.0.1:${port}/bootstrap">
+<input type="hidden" name="nonce" value="${nonce}">
+<button type="submit">Open the vault</button>
+</form>
+<script>document.forms[0].submit();</script>
 </body></html>
 `;
   writeFileSync(file, html, { mode: 0o600 });
@@ -244,12 +320,17 @@ function modeOf(path) {
   return statSync(path).mode & 0o777;
 }
 
-async function runSelfTest(child) {
+async function runSelfTest(pipe) {
   const expires = Date.now() + 10 * 60 * 1000;
   const code = `thr_demo.${expires}.` + "a".repeat(43);
-  const grants = await manage(child, { action: "/grant", code, key: "sk-" + "b".repeat(32), cents: 100 });
+  const grants = await manage(pipe, { action: "/grant", code, key: "sk-" + "b".repeat(32), cents: 100 });
   if (grants.length !== 1) throw new Error("Grant creation failed.");
-  const after = await manage(child, { action: "/revoke", id: grants[0].id });
+  const [listed, denied] = await Promise.all([
+    manage(pipe, { action: "/list" }),
+    pipe.ask({ action: "/grant", code: "bad", key: "nope", cents: 1 }).then((result) => result.ok),
+  ]);
+  if (listed.length !== 1 || denied) throw new Error("Overlapping admin requests mixed replies.");
+  const after = await manage(pipe, { action: "/revoke", id: grants[0].id });
   if (after.length !== 0) throw new Error("Revocation failed.");
   lockVaultDir(dir);
   if (process.platform !== "win32") {
@@ -262,51 +343,45 @@ async function runSelfTest(child) {
   console.log("Secret store, rights, proxy, grant and revocation OK");
 }
 
-const { child, backend } = await boot();
+const { child, pipe, backend } = await boot();
 
 if (selfTest) {
   try {
     if (previewPath) {
-      const token = randomBytes(16).toString("hex");
-      const nonce = randomBytes(16).toString("hex");
-      const server = serveUi(child, token, nonce);
+      const token = randomBytes(32).toString("hex");
+      const nonce = randomBytes(32).toString("hex");
+      const server = serveUi(pipe, token, nonce);
       await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-      const { port } = server.address();
-      const bootFile = writeBootstrap(port, nonce);
-      const chrome = process.env.CHROMIUM_PATH || "chromium";
-      const shot = spawn(chrome, ["--headless=new", "--disable-gpu", "--no-first-run", `--screenshot=${previewPath}`, "--window-size=520,720", pathToFileURL(bootFile).href], {
-        stdio: "ignore",
-      });
-      await Promise.race([
-        new Promise((resolve) => shot.on("exit", resolve)),
-        new Promise((_, reject) => setTimeout(() => {
-          shot.kill("SIGKILL");
-          reject(new Error("Vault preview timed out."));
-        }, 15000)),
-      ]);
       server.close();
     }
-    await runSelfTest(child);
+    await runSelfTest(pipe);
     if (backend === "file") {
-      // Headless fallback is expected in CI.
+      // Headless fallback is expected in CI when YUME_VAULT_FILE_FALLBACK=1.
     }
   } finally {
     await stopProxy(child);
     rmSync(dir, { recursive: true, force: true });
   }
 } else {
-  const token = randomBytes(16).toString("hex");
-  const nonce = randomBytes(16).toString("hex");
-  const server = serveUi(child, token, nonce);
+  const token = randomBytes(32).toString("hex");
+  const nonce = randomBytes(32).toString("hex");
+  const server = serveUi(pipe, token, nonce);
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address();
   const bootFile = writeBootstrap(port, nonce);
   console.log("Yume vault listening on 127.0.0.1.");
   const opener = process.env.YUME_VAULT_BROWSER || (process.platform === "darwin" ? "open" : "xdg-open");
   if (process.env.DISPLAY || process.env.WAYLAND_DISPLAY) {
-    spawn(opener, [bootFile], { stdio: "ignore", detached: true }).unref();
+    const opened = spawn(opener, [bootFile], { stdio: "ignore", detached: true });
+    opened.on("error", () => {
+      console.log("Open this bootstrap file in the vault account browser: " + bootFile);
+    });
+    opened.unref();
+  } else {
+    console.log("Open this bootstrap file in the vault account browser: " + bootFile);
   }
   const shutdown = async () => {
+    server.expire();
     server.close();
     await stopProxy(child);
     try {
@@ -319,3 +394,4 @@ if (selfTest) {
   process.on("SIGINT", shutdown);
   process.on("SIGTERM", shutdown);
 }
+

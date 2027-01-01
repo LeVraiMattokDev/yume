@@ -1865,6 +1865,7 @@ async function commitChecks(page) {
   await page.setViewportSize({ width: 390, height: 844 });
   if (!(await page.locator(".thread-rail").isVisible())) await page.getByRole("button", { name: "Back", exact: true }).first().click();
   await page.locator(".thread-rail").waitFor();
+  await moon.waitFor();
   check(await moon.isVisible(), "Moon missing from the phone list");
   await page.setViewportSize({ width: 1440, height: 900 });
   await settings.click();
