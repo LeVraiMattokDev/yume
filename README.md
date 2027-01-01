@@ -57,6 +57,7 @@ Without Rust, run `pnpm dev:daemon` and `pnpm dev:ui`, then open http://localhos
 | --- | --- |
 | [Features](docs/FEATURES.md) | Everything Yume does, with screenshots |
 | [Setup](docs/SETUP.md) | Source builds, remote server, Mistral Vibe, environment variables, commands |
+| [Local vault](docs/SECRETS.md) | OpenAI key vault on Windows and Linux |
 | [Phone](docs/PHONE.md) | Mobile app, pairing, notifications |
 | [MCP](docs/MCP.md) | Let another assistant drive Yume |
 | [Architecture](docs/ARCHITECTURE.md) | How the pieces fit together |
