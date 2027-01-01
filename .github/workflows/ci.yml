@@ -27,6 +27,21 @@ jobs:
       - name: Check the proxy against a simulated provider
         run: node --test scripts/gateway.test.mjs
 
+  vault-linux:
+    name: Local vault (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - name: Check Secret Service fallback, rights, proxy, grant and revocation
+        env:
+          YUME_VAULT_FILE_FALLBACK: "1"
+        run: node scripts/vault-linux-selftest.mjs && node --test scripts/vault-linux.test.mjs
+      - name: Check the proxy against a simulated provider
+        run: node --test scripts/gateway.test.mjs
+
   check:
     name: Typecheck, test, build
     runs-on: ubuntu-latest
@@ -115,3 +130,53 @@ jobs:
       - name: Check
         working-directory: apps/desktop/src-tauri
         run: cargo check --locked --all-targets
+
+  linux:
+    name: Desktop bundle (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri -> target
+
+      - name: Install system libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev librsvg2-dev libclang-dev cmake \
+            libgtk-3-dev libayatana-appindicator3-dev patchelf \
+            libxdo-dev libssl-dev
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build the daemon and the UI
+        run: pnpm -r build
+
+      - name: Bundle AppImage and deb
+        working-directory: apps/desktop
+        env:
+          YUME_BUNDLE_NODE: "1"
+        run: pnpm tauri build --bundles appimage,deb
+
+      - name: Upload Linux packages
+        uses: actions/upload-artifact@v7
+        with:
+          name: Yume-Linux-x64-${{ github.sha }}
+          path: |
+            apps/desktop/src-tauri/target/release/bundle/appimage/*.AppImage
+            apps/desktop/src-tauri/target/release/bundle/deb/*.deb
+          if-no-files-found: error
+          retention-days: 7
