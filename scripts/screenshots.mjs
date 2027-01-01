@@ -724,8 +724,8 @@ const thread = (page, title) => page.getByRole("navigation").getByRole("button",
   await page.context().close();
 }
 
-// 67-68. Overview of a branch with a pull request, then one of its patches. Last: it gives the demo project a remote.
-for (const [name, theme] of [["67-overview", "day"], ["68-overview-diff", "dusk"]]) {
+// 72-73. Overview of a branch with a pull request, then one of its patches. Last: it gives the demo project a remote.
+for (const [name, theme] of [["72-overview", "day"], ["73-overview-diff", "dusk"]]) {
   const page = await open(theme);
   if (theme === "day") await openBranchThread(page);
   else await thread(page, BRANCH_THREAD);
