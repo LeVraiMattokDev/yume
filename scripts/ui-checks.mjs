@@ -501,7 +501,8 @@ async function subagentChecks(page, locale, row) {
 
   await parent.locator("button").first().click();
   await page.locator(".conversation-sheet").waitFor();
-  check((await page.locator(".conversation-sheet").getByText("Night tokens").count()) === 0, `${tag}: still listed in the conversation`);
+  // Night tokens waits for an answer: its request shows there like anyone's.
+  check((await page.locator(".conversation-sheet").getByText(/^(Dusk contrast|Icon stroke audit)$/).count()) === 0, `${tag}: still listed in the conversation`);
 
   await fold.click();
   await child.waitFor({ state: "hidden" });
