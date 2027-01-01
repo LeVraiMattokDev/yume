@@ -21,8 +21,8 @@ A local administrator, or an agent that can control the vault session, can still
 ## Linux setup
 
 1. Use a second standard user for the vault. From the agent account, note `whoami`.
-2. Install Node.js 24 or later, and a Secret Service provider such as GNOME Keyring or KWallet.
-3. Copy `gateway/vault.mjs`, `gateway/store.mjs`, `gateway/main.mjs`, `gateway/service.mjs` and `gateway/vault.html` to a directory the agents cannot write, for example `/opt/yume-vault`.
+2. Install Node.js 24 or later, and a Secret Service provider such as GNOME Keyring or KWallet. Secret Service access needs either the compiled `yume-vault-key` helper or `libsecret-tools` (`secret-tool`) on Ubuntu.
+3. Copy `gateway/vault.mjs`, `gateway/proxy-pipe.mjs`, `gateway/store.mjs`, `gateway/main.mjs`, `gateway/service.mjs` and `gateway/vault.html` to a directory the agents cannot write, for example `/opt/yume-vault`. The directory and those files must not be symbolic links, must not be owned by the agent account, and must not be group-writable or world-writable.
 4. In the agent session, set `YUME_LOCAL_PROXY=1` for the daemon and restart Yume.
 5. In the vault session:
 
@@ -30,11 +30,11 @@ A local administrator, or an agent that can control the vault session, can still
 node /opt/yume-vault/vault.mjs --agent-user agents
 ```
 
-`--agent-user` is required. The vault compares numeric UIDs and refuses to start when the vault account is the agent account. `--allow-same-user` disables that isolation and is only for local testing.
+`--agent-user` is required. The vault compares numeric UIDs and refuses to start when the vault account is the agent account. `--allow-same-user` disables that isolation. It is insecure, prints a warning, and works only when `YUME_VAULT_INSECURE_DEV=1` or `YUME_VAULT_TEST=1`. Do not use it on a shared machine.
 
 6. Keep the vault window open. If there is no graphical session, the vault prints the `0600` bootstrap file path. Open that file in the vault account browser. In a local desktop thread, use **Settings > Connection > OpenAI** to pair the thread, then paste the public code into the vault with a dedicated project key and a cap in USD cents.
 
-Without Secret Service, set `YUME_VAULT_FILE_FALLBACK=1`. Values such as empty, `0`, or `false` do not enable the file store.
+Without Secret Service, set `YUME_VAULT_FILE_FALLBACK=1`. Values such as empty, `0`, or `false` do not enable the file store. Turning that flag off later does not migrate an existing `master.key` into Secret Service.
 
 ## Checks without spending
 

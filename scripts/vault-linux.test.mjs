@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
 import { randomBytes } from "node:crypto";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { PassThrough } from "node:stream";
 import test from "node:test";
+import { ProxyPipe } from "../gateway/proxy-pipe.mjs";
 import { helperOverrideAllowed, loadOrCreateMaster, vaultDir, vaultHasData, wantsFileFallback } from "../gateway/store.mjs";
 
 test("Linux vault directory follows XDG_DATA_HOME", { skip: process.platform === "win32" }, () => {
@@ -56,4 +59,19 @@ test("file fallback requires exact YUME_VAULT_FILE_FALLBACK=1", () => {
   assert.equal(wantsFileFallback({ env: { YUME_VAULT_FILE_FALLBACK: "false" } }), false);
   assert.equal(wantsFileFallback({ env: { YUME_VAULT_FILE_FALLBACK: "1" } }), true);
   assert.equal(wantsFileFallback({ selfTest: true, env: {} }), true);
+});
+
+test("a timed-out admin reply cannot satisfy the next request", async () => {
+  const child = new EventEmitter();
+  child.stdout = new PassThrough();
+  child.stdin = new PassThrough();
+  child.kill = () => {
+    child.emit("exit", 1);
+  };
+  const pipe = new ProxyPipe(child);
+  const first = pipe.ask({ action: "/list" }, 40);
+  await assert.rejects(first, /Proxy unavailable/);
+  child.stdout.write('{"ok":true,"grants":[{"id":"late"}]}\n');
+  await assert.rejects(pipe.ask({ action: "/revoke", id: "x" }, 40), /Proxy unavailable/);
+  assert.equal(pipe.closed, true);
 });

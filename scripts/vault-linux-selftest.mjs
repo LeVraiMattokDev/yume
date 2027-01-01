@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -51,7 +51,14 @@ try {
   chmodSync(opener, 0o755);
   temps.push(capture, opener);
   const dataHome = temp("yume-vault-xdg-");
-  const live = await run([join(root, "gateway", "vault.mjs"), "--allow-same-user"], {
+  const install = temp("yume-vault-install-");
+  chmodSync(install, 0o700);
+  for (const name of ["vault.mjs", "proxy-pipe.mjs", "store.mjs", "main.mjs", "service.mjs", "vault.html"]) {
+    const dest = join(install, name);
+    copyFileSync(join(root, "gateway", name), dest);
+    chmodSync(dest, 0o600);
+  }
+  const live = await run([join(install, "vault.mjs"), "--allow-same-user"], {
     DISPLAY: process.env.DISPLAY || ":99",
     XDG_DATA_HOME: dataHome,
     YUME_VAULT_FILE_FALLBACK: "1",

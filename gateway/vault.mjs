@@ -2,10 +2,11 @@
 // Linux (and other non-Windows) vault. Windows keeps Vault.ps1 and DPAPI.
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { chmodSync, existsSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { ProxyPipe } from "./proxy-pipe.mjs";
 import { currentUser, isRoot, loadOrCreateMaster, lockVaultDir, vaultDir, wantsFileFallback } from "./store.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -34,14 +35,21 @@ function uidOf(name) {
   throw new Error("Unknown agent account: " + name);
 }
 
-function assertNotAgentWritable(path, agentUid) {
-  const st = statSync(path);
+function assertSafePath(path, agentUid, label) {
+  const st = lstatSync(path);
+  if (st.isSymbolicLink()) {
+    throw new Error(label + " must not be a symbolic link.");
+  }
   if (agentUid !== undefined && st.uid === agentUid) {
-    throw new Error("The vault directory is owned by the agent account.");
+    throw new Error(label + " is owned by the agent account.");
   }
   if ((st.mode & 0o022) !== 0) {
-    throw new Error("The vault directory is writable by group or others.");
+    throw new Error(label + " is writable by group or others.");
   }
+}
+
+function insecureDevAllowed() {
+  return process.env.YUME_VAULT_INSECURE_DEV === "1" || process.env.YUME_VAULT_TEST === "1";
 }
 
 if (!selfTest) {
@@ -67,7 +75,11 @@ if (!selfTest) {
     }
   }
   if (allowSameUser) {
-    console.error("Warning: --allow-same-user disables account isolation.");
+    if (!insecureDevAllowed()) {
+      console.error("--allow-same-user is only for insecure development or tests. Set YUME_VAULT_INSECURE_DEV=1 to use it.");
+      process.exit(1);
+    }
+    console.error("WARNING: --allow-same-user disables account isolation. Do not use this on a shared machine.");
   }
 }
 
@@ -76,13 +88,12 @@ lockVaultDir(dir);
 if (!selfTest) {
   try {
     const agentUid = agentUser ? uidOf(agentUser) : undefined;
-    assertNotAgentWritable(dir, agentUid);
-    const install = statSync(here);
-    if (agentUid !== undefined && install.uid === agentUid) {
-      throw new Error("The vault program directory is owned by the agent account.");
-    }
-    if ((install.mode & 0o002) !== 0) {
-      throw new Error("The vault program directory is writable by others.");
+    assertSafePath(dir, agentUid, "The vault directory");
+    assertSafePath(here, agentUid, "The vault program directory");
+    for (const name of ["vault.mjs", "main.mjs", "service.mjs", "store.mjs", "vault.html", "proxy-pipe.mjs", "yume-vault-key"]) {
+      const path = join(here, name);
+      if (!existsSync(path)) continue;
+      assertSafePath(path, agentUid, name);
     }
   } catch (err) {
     console.error(err.message);
@@ -104,75 +115,6 @@ function startProxy() {
     // Never echo proxy errors: they might mention request material.
   });
   return child;
-}
-
-/** One stdout reader and a FIFO so overlapping admin calls cannot swap replies. */
-class ProxyPipe {
-  constructor(child) {
-    this.child = child;
-    this.buf = "";
-    this.waiters = [];
-    this.queue = Promise.resolve();
-    this.closed = false;
-    child.stdout.setEncoding("utf8");
-    child.stdout.on("data", (chunk) => this.#onData(chunk));
-    child.on("exit", () => this.#failAll(new Error("Proxy unavailable. Check Node.js and port 8787.")));
-  }
-
-  #onData(chunk) {
-    this.buf += chunk;
-    while (this.waiters.length) {
-      const nl = this.buf.indexOf("\n");
-      if (nl < 0) return;
-      const line = this.buf.slice(0, nl);
-      this.buf = this.buf.slice(nl + 1);
-      const waiter = this.waiters.shift();
-      clearTimeout(waiter.timer);
-      waiter.resolve(line);
-    }
-  }
-
-  #failAll(err) {
-    this.closed = true;
-    for (const waiter of this.waiters) {
-      clearTimeout(waiter.timer);
-      waiter.reject(err);
-    }
-    this.waiters = [];
-  }
-
-  readLine(timeoutMs = 8000) {
-    if (this.closed) return Promise.reject(new Error("Proxy unavailable. Check Node.js and port 8787."));
-    const nl = this.buf.indexOf("\n");
-    if (nl >= 0) {
-      const line = this.buf.slice(0, nl);
-      this.buf = this.buf.slice(nl + 1);
-      return Promise.resolve(line);
-    }
-    return new Promise((resolve, reject) => {
-      const waiter = {
-        resolve,
-        reject,
-        timer: setTimeout(() => {
-          this.waiters = this.waiters.filter((item) => item !== waiter);
-          reject(new Error("Proxy unavailable. Check Node.js and port 8787."));
-        }, timeoutMs),
-      };
-      this.waiters.push(waiter);
-    });
-  }
-
-  ask(payload) {
-    const run = async () => {
-      if (this.closed) throw new Error("Proxy unavailable. Check Node.js and port 8787.");
-      const pending = this.readLine();
-      this.child.stdin.write(JSON.stringify(payload) + "\n");
-      return JSON.parse(await pending);
-    };
-    const next = this.queue.then(run, run);
-    this.queue = next.catch(() => {});
-    return next;
-  }
 }
 
 async function boot() {
