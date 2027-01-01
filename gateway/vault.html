@@ -69,14 +69,14 @@
     </div>
   </main>
   <script>
-    const token = new URLSearchParams(location.search).get("token") || "";
     const status = document.getElementById("status");
     const list = document.getElementById("list");
     const secret = document.getElementById("secret");
     async function api(payload) {
       const response = await fetch("/api", {
         method: "POST",
-        headers: { "content-type": "application/json", "x-yume-vault": token },
+        credentials: "same-origin",
+        headers: { "content-type": "application/json" },
         body: JSON.stringify(payload),
       });
       const data = await response.json();

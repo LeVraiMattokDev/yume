@@ -1,7 +1,10 @@
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { vaultDir } from "../gateway/store.mjs";
+import { helperOverrideAllowed, loadOrCreateMaster, vaultDir, vaultHasData } from "../gateway/store.mjs";
 
 test("Linux vault directory follows XDG_DATA_HOME", { skip: process.platform === "win32" }, () => {
   const previous = process.env.XDG_DATA_HOME;
@@ -13,3 +16,36 @@ test("Linux vault directory follows XDG_DATA_HOME", { skip: process.platform ===
     else process.env.XDG_DATA_HOME = previous;
   }
 });
+
+test("does not mint a new master key when vault data already exists", { skip: process.platform === "win32" }, () => {
+  const dir = mkdtempSync(join(tmpdir(), "yume-vault-keep-"));
+  writeFileSync(join(dir, "grants.sqlite"), "existing");
+  assert.equal(vaultHasData(dir), true);
+  assert.throws(
+    () => loadOrCreateMaster({ dir, fileFallback: true, env: { ...process.env, YUME_VAULT_TEST: "1" } }),
+    /Refusing to create a new key/,
+  );
+});
+
+test("reuses an existing 0600 master key", { skip: process.platform === "win32" }, () => {
+  const dir = mkdtempSync(join(tmpdir(), "yume-vault-reuse-"));
+  const key = randomBytes(32);
+  writeFileSync(join(dir, "master.key"), key, { mode: 0o600 });
+  const loaded = loadOrCreateMaster({ dir, fileFallback: true, env: { ...process.env, YUME_VAULT_TEST: "1" } });
+  assert.equal(loaded.backend, "file");
+  assert.deepEqual(loaded.master, key);
+});
+
+test("YUME_VAULT_KEY_HELPER is ignored outside tests", { skip: process.platform === "win32" }, () => {
+  assert.equal(helperOverrideAllowed({}), false);
+  assert.equal(helperOverrideAllowed({ YUME_VAULT_TEST: "1" }), true);
+  const dir = mkdtempSync(join(tmpdir(), "yume-vault-helper-"));
+  const loaded = loadOrCreateMaster({
+    dir,
+    fileFallback: true,
+    env: { YUME_VAULT_KEY_HELPER: "/bin/false" },
+  });
+  assert.equal(loaded.backend, "file");
+  assert.equal(loaded.master.length, 32);
+});
+

@@ -37,8 +37,16 @@ export function lockVaultDir(dir) {
   }
 }
 
-function helperPath() {
-  if (process.env.YUME_VAULT_KEY_HELPER) return process.env.YUME_VAULT_KEY_HELPER;
+export function vaultHasData(dir) {
+  return ["grants.sqlite", "master.key", "master.dpapi"].some((name) => existsSync(join(dir, name)));
+}
+
+function inTest(env = process.env) {
+  return env.YUME_VAULT_TEST === "1" || env.NODE_TEST_CONTEXT !== undefined;
+}
+
+function helperPath(env = process.env) {
+  if (inTest(env) && env.YUME_VAULT_KEY_HELPER) return env.YUME_VAULT_KEY_HELPER;
   const names = platform() === "win32" ? ["yume-vault-key.exe"] : ["yume-vault-key"];
   const roots = [
     here,
@@ -69,64 +77,88 @@ function writeKeyFile(path, key) {
   }
 }
 
+function refuseNewKey(dir) {
+  if (vaultHasData(dir)) {
+    throw new Error("Vault data already exists and the master key could not be read. Refusing to create a new key.");
+  }
+}
+
+function warnFileFallback() {
+  console.error("Warning: Secret Service is unavailable. Using a 0600 file store for the vault master key.");
+}
+
 function fileMaster(dir) {
   const path = join(dir, "master.key");
   if (existsSync(path)) return { backend: "file", master: readKeyFile(path) };
+  refuseNewKey(dir);
   const master = randomBytes(32);
   writeKeyFile(path, master);
   return { backend: "file", master };
 }
 
-function helperMaster(dir, fileFallback) {
-  const helper = helperPath();
+function helperMaster(dir, fileFallback, env) {
+  const helper = helperPath(env);
   if (!helper) return null;
   const args = ["--dir", dir];
   if (fileFallback) args.push("--file-fallback");
   const result = spawnSync(helper, args, { encoding: "utf8", timeout: 15000 });
-  if (result.status !== 0) return null;
+  if (result.status !== 0) {
+    const detail = (result.stderr || "").trim();
+    throw new Error(detail || "Vault key helper failed.");
+  }
   const line = (result.stdout || "").trim();
-  if (!line) return null;
   const master = Buffer.from(line, "base64");
-  if (master.length !== 32) return null;
+  if (master.length !== 32) throw new Error("Vault key helper returned an unreadable master key.");
   return { backend: fileFallback ? "file" : platform() === "linux" ? "secret-service" : "dpapi", master };
 }
 
-function secretToolMaster() {
-  if (platform() !== "linux") return null;
+function secretToolLookup() {
   const lookup = spawnSync("secret-tool", ["lookup", "service", "ch.mattok.yume.vault", "account", "master"], {
     encoding: "utf8",
     timeout: 8000,
   });
+  if (lookup.error && lookup.error.code === "ENOENT") return { available: false };
   if (lookup.status === 0 && lookup.stdout) {
     const master = Buffer.from(lookup.stdout.trim(), "hex");
-    if (master.length === 32) return { backend: "secret-service", master };
+    if (master.length !== 32) throw new Error("Secret Service master key is unreadable.");
+    return { available: true, master };
   }
-  if (lookup.error || lookup.status === null) return null;
+  if (lookup.status === 1 && !lookup.stdout) return { available: true };
+  if (lookup.error || lookup.status === null) return { available: false };
+  throw new Error("Secret Service lookup failed.");
+}
+
+function secretToolCreate(dir) {
+  refuseNewKey(dir);
   const master = randomBytes(32);
   const stored = spawnSync(
     "secret-tool",
     ["store", "--label=Yume vault master", "service", "ch.mattok.yume.vault", "account", "master"],
     { encoding: "utf8", input: master.toString("hex"), timeout: 8000 },
   );
-  if (stored.status !== 0) return null;
+  if (stored.status !== 0) throw new Error("Secret Service could not store the vault master key.");
   return { backend: "secret-service", master };
 }
 
 /**
  * Load or create the 32-byte master key. Never logs the key.
- * Linux prefers Secret Service, then a 0600 file when the session has no keyring.
+ * Linux prefers Secret Service. A 0600 file store is used only when fallback is
+ * explicit, and never to mint a replacement key over existing vault data.
  */
-export function loadOrCreateMaster({ dir, fileFallback = false } = {}) {
+export function loadOrCreateMaster({ dir, fileFallback = false, env = process.env } = {}) {
   lockVaultDir(dir);
-  const fromHelper = helperMaster(dir, fileFallback);
+  const fromHelper = helperMaster(dir, fileFallback, env);
   if (fromHelper) return fromHelper;
-  if (!fileFallback && platform() === "linux") {
-    const fromSecret = secretToolMaster();
-    if (fromSecret) return fromSecret;
-  }
   if (platform() === "win32" && !fileFallback) {
     throw new Error("Windows vault keys stay in Vault.ps1 (DPAPI).");
   }
+  if (!fileFallback && platform() === "linux") {
+    const found = secretToolLookup();
+    if (found.master) return { backend: "secret-service", master: found.master };
+    if (found.available) return secretToolCreate(dir);
+    throw new Error("Secret Service is unavailable. Set YUME_VAULT_FILE_FALLBACK=1 only for headless or CI sessions.");
+  }
+  if (fileFallback) warnFileFallback();
   return fileMaster(dir);
 }
 
@@ -140,4 +172,8 @@ export function currentUser() {
 
 export function isRoot() {
   return typeof process.getuid === "function" && process.getuid() === 0;
+}
+
+export function helperOverrideAllowed(env = process.env) {
+  return inTest(env);
 }

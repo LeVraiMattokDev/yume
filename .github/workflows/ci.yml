@@ -38,6 +38,7 @@ jobs:
       - name: Check Secret Service fallback, rights, proxy, grant and revocation
         env:
           YUME_VAULT_FILE_FALLBACK: "1"
+          YUME_VAULT_TEST: "1"
         run: node scripts/vault-linux-selftest.mjs && node --test scripts/vault-linux.test.mjs
       - name: Check the proxy against a simulated provider
         run: node --test scripts/gateway.test.mjs

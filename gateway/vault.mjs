@@ -2,9 +2,10 @@
 // Linux (and other non-Windows) vault. Windows keeps Vault.ps1 and DPAPI.
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { createReadStream, existsSync, rmSync, statSync } from "node:fs";
+import { chmodSync, createReadStream, existsSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { dirname, join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { fileURLToPath } from "node:url";
 import { currentUser, isRoot, loadOrCreateMaster, lockVaultDir, vaultDir } from "./store.mjs";
 
@@ -114,13 +115,54 @@ async function manage(child, payload) {
   return result.grants;
 }
 
-function serveUi(child, token) {
+function cookieToken(req) {
+  const raw = req.headers.cookie || "";
+  const match = /(?:^|;\s*)yume_vault=([0-9a-f]{32})(?:;|$)/.exec(raw);
+  return match ? match[1] : "";
+}
+
+function serveUi(child, token, nonce) {
   const html = join(here, "vault.html");
+  let nonceOpen = true;
   return createServer(async (req, res) => {
     const host = req.headers.host || "";
     const origin = req.headers.origin;
-    // The vault page itself sends Origin on fetch. Other sites must not administer grants.
-    if (!host.startsWith("127.0.0.1:") || (origin && origin !== "http://" + host)) {
+    if (!host.startsWith("127.0.0.1:")) {
+      res.writeHead(403).end();
+      return;
+    }
+    if (req.method === "POST" && req.url === "/bootstrap") {
+      // The 0600 bootstrap page is opened as file://, so Origin is null.
+      if (origin && origin !== "null" && origin !== "http://" + host) {
+        res.writeHead(403).end();
+        return;
+      }
+      const chunks = [];
+      let size = 0;
+      for await (const chunk of req) {
+        size += chunk.length;
+        if (size > 4096) {
+          res.writeHead(403).end();
+          return;
+        }
+        chunks.push(chunk);
+      }
+      try {
+        const payload = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+        if (!nonceOpen || payload.nonce !== nonce) throw new Error("denied");
+        nonceOpen = false;
+        res.writeHead(200, {
+          "content-type": "application/json",
+          "cache-control": "no-store",
+          "set-cookie": `yume_vault=${token}; HttpOnly; SameSite=Strict; Path=/`,
+        });
+        res.end('{"ok":true}');
+      } catch {
+        res.writeHead(403, { "content-type": "application/json" }).end('{"ok":false}');
+      }
+      return;
+    }
+    if (origin && origin !== "http://" + host) {
       res.writeHead(403).end();
       return;
     }
@@ -130,7 +172,7 @@ function serveUi(child, token) {
       return;
     }
     if (req.method === "POST" && req.url === "/api") {
-      if (req.headers["x-yume-vault"] !== token) {
+      if (cookieToken(req) !== token) {
         res.writeHead(403, { "content-type": "application/json" }).end('{"ok":false}');
         return;
       }
@@ -156,6 +198,31 @@ function serveUi(child, token) {
     }
     res.writeHead(404).end();
   });
+}
+
+function writeBootstrap(port, nonce) {
+  const file = join(dir, "vault-open.html");
+  const html = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Yume vault</title></head><body>
+<p>Opening the local vault.</p>
+<script>
+fetch("http://127.0.0.1:${port}/bootstrap", {
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify({ nonce: ${JSON.stringify(nonce)} }),
+}).then((response) => {
+  if (!response.ok) throw new Error("denied");
+  location.replace("http://127.0.0.1:${port}/");
+}).catch(() => { document.body.textContent = "Could not open the vault."; });
+</script>
+</body></html>
+`;
+  writeFileSync(file, html, { mode: 0o600 });
+  try {
+    chmodSync(file, 0o600);
+  } catch {
+    // Windows
+  }
+  return file;
 }
 
 function stopProxy(child) {
@@ -201,12 +268,13 @@ if (selfTest) {
   try {
     if (previewPath) {
       const token = randomBytes(16).toString("hex");
-      const server = serveUi(child, token);
+      const nonce = randomBytes(16).toString("hex");
+      const server = serveUi(child, token, nonce);
       await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
       const { port } = server.address();
-      const url = `http://127.0.0.1:${port}/?token=${token}`;
+      const bootFile = writeBootstrap(port, nonce);
       const chrome = process.env.CHROMIUM_PATH || "chromium";
-      const shot = spawn(chrome, ["--headless=new", "--disable-gpu", "--no-first-run", `--screenshot=${previewPath}`, "--window-size=520,720", url], {
+      const shot = spawn(chrome, ["--headless=new", "--disable-gpu", "--no-first-run", `--screenshot=${previewPath}`, "--window-size=520,720", pathToFileURL(bootFile).href], {
         stdio: "ignore",
       });
       await Promise.race([
@@ -228,18 +296,24 @@ if (selfTest) {
   }
 } else {
   const token = randomBytes(16).toString("hex");
-  const server = serveUi(child, token);
+  const nonce = randomBytes(16).toString("hex");
+  const server = serveUi(child, token, nonce);
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address();
-  const url = `http://127.0.0.1:${port}/?token=${token}`;
-  console.log("Yume vault listening on 127.0.0.1. Open " + url);
+  const bootFile = writeBootstrap(port, nonce);
+  console.log("Yume vault listening on 127.0.0.1.");
   const opener = process.env.YUME_VAULT_BROWSER || (process.platform === "darwin" ? "open" : "xdg-open");
   if (process.env.DISPLAY || process.env.WAYLAND_DISPLAY) {
-    spawn(opener, [url], { stdio: "ignore", detached: true }).unref();
+    spawn(opener, [bootFile], { stdio: "ignore", detached: true }).unref();
   }
   const shutdown = async () => {
     server.close();
     await stopProxy(child);
+    try {
+      rmSync(bootFile, { force: true });
+    } catch {
+      // The next start replaces the file.
+    }
     process.exit(0);
   };
   process.on("SIGINT", shutdown);

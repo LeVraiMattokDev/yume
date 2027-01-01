@@ -14,7 +14,23 @@ pub type MasterKey = [u8; 32];
 /// OS-backed (or fallback) storage for the vault master key.
 pub trait MasterKeyStore {
     fn name(&self) -> &'static str;
-    fn load_or_create(&self) -> Result<MasterKey, String>;
+    fn load(&self) -> Result<Option<MasterKey>, String>;
+    fn create(&self) -> Result<MasterKey, String>;
+}
+
+/// True when the vault already holds a key file or encrypted grants.
+pub fn vault_has_data(dir: &Path) -> bool {
+    ["grants.sqlite", "master.key", "master.dpapi"]
+        .iter()
+        .any(|name| dir.join(name).is_file())
+}
+
+fn refuse_new_key(dir: &Path) -> Result<(), String> {
+    if vault_has_data(dir) {
+        Err("Vault data already exists and the master key could not be read. Refusing to create a new key.".into())
+    } else {
+        Ok(())
+    }
 }
 
 /// Restrict a vault directory to the current account.
@@ -70,22 +86,30 @@ impl MasterKeyStore for FileStore {
         "file"
     }
 
-    fn load_or_create(&self) -> Result<MasterKey, String> {
+    fn load(&self) -> Result<Option<MasterKey>, String> {
+        if !self.path.is_file() {
+            return Ok(None);
+        }
+        let mut buf = Vec::new();
+        fs::File::open(&self.path)
+            .and_then(|mut f| f.read_to_end(&mut buf))
+            .map_err(|e| e.to_string())?;
+        if buf.len() != 32 {
+            return Err("Vault master key file is unreadable.".into());
+        }
+        let mut key = [0u8; 32];
+        key.copy_from_slice(&buf);
+        buf.fill(0);
+        Ok(Some(key))
+    }
+
+    fn create(&self) -> Result<MasterKey, String> {
         if let Some(parent) = self.path.parent() {
             lock_dir(parent)?;
+            refuse_new_key(parent)?;
         }
         if self.path.is_file() {
-            let mut buf = Vec::new();
-            fs::File::open(&self.path)
-                .and_then(|mut f| f.read_to_end(&mut buf))
-                .map_err(|e| e.to_string())?;
-            if buf.len() != 32 {
-                return Err("Vault master key file is unreadable.".into());
-            }
-            let mut key = [0u8; 32];
-            key.copy_from_slice(&buf);
-            buf.fill(0);
-            return Ok(key);
+            return Err("Vault master key file already exists.".into());
         }
         let key = random_key()?;
         write_private(&self.path, &key)?;
@@ -116,17 +140,20 @@ impl MasterKeyStore for SecretServiceStore {
         "secret-service"
     }
 
-    fn load_or_create(&self) -> Result<MasterKey, String> {
+    fn load(&self) -> Result<Option<MasterKey>, String> {
         let entry = keyring::Entry::new(&self.service, &self.account).map_err(|e| e.to_string())?;
         match entry.get_password() {
-            Ok(hex) => decode_hex_key(&hex),
-            Err(keyring::Error::NoEntry) => {
-                let key = random_key()?;
-                entry.set_password(&hex::encode(key)).map_err(|e| e.to_string())?;
-                Ok(key)
-            }
+            Ok(hex) => Ok(Some(decode_hex_key(&hex)?)),
+            Err(keyring::Error::NoEntry) => Ok(None),
             Err(err) => Err(format!("Secret Service unavailable: {err}")),
         }
+    }
+
+    fn create(&self) -> Result<MasterKey, String> {
+        let entry = keyring::Entry::new(&self.service, &self.account).map_err(|e| e.to_string())?;
+        let key = random_key()?;
+        entry.set_password(&hex::encode(key)).map_err(|e| e.to_string())?;
+        Ok(key)
     }
 }
 
@@ -149,13 +176,21 @@ impl MasterKeyStore for DpapiStore {
         "dpapi"
     }
 
-    fn load_or_create(&self) -> Result<MasterKey, String> {
+    fn load(&self) -> Result<Option<MasterKey>, String> {
+        if !self.path.is_file() {
+            return Ok(None);
+        }
+        let blob = fs::read(&self.path).map_err(|e| e.to_string())?;
+        Ok(Some(dpapi_unprotect(&blob)?))
+    }
+
+    fn create(&self) -> Result<MasterKey, String> {
         if let Some(parent) = self.path.parent() {
             fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+            refuse_new_key(parent)?;
         }
         if self.path.is_file() {
-            let blob = fs::read(&self.path).map_err(|e| e.to_string())?;
-            return dpapi_unprotect(&blob);
+            return Err("DPAPI master key file already exists.".into());
         }
         let key = random_key()?;
         let blob = dpapi_protect(&key)?;
@@ -236,12 +271,28 @@ fn decode_hex_key(hex_key: &str) -> Result<MasterKey, String> {
     Ok(key)
 }
 
+fn warn_file_fallback() {
+    eprintln!("Warning: Secret Service is unavailable. Using a 0600 file store for the vault master key.");
+}
+
+/// Load the existing master key, or create one only when the vault has no data yet.
+pub fn load_or_create_key(store: &dyn MasterKeyStore, vault_dir: &Path) -> Result<MasterKey, String> {
+    match store.load()? {
+        Some(key) => Ok(key),
+        None => {
+            refuse_new_key(vault_dir)?;
+            store.create()
+        }
+    }
+}
+
 /// Pick the store for this platform. `file_fallback` is for self-tests and headless CI.
 pub fn open_store(vault_dir: &Path, file_fallback: bool) -> Result<Box<dyn MasterKeyStore>, String> {
     lock_dir(vault_dir)?;
     #[cfg(windows)]
     {
         if file_fallback {
+            warn_file_fallback();
             return Ok(Box::new(FileStore::new(vault_dir.join("master.key"))));
         }
         return Ok(Box::new(DpapiStore::new(vault_dir.join("master.dpapi"))));
@@ -249,17 +300,21 @@ pub fn open_store(vault_dir: &Path, file_fallback: bool) -> Result<Box<dyn Maste
     #[cfg(target_os = "linux")]
     {
         if file_fallback {
+            warn_file_fallback();
             return Ok(Box::new(FileStore::new(vault_dir.join("master.key"))));
         }
         let secret = SecretServiceStore::new();
-        match secret.load_or_create() {
+        match secret.load() {
             Ok(_) => Ok(Box::new(SecretServiceStore::new())),
-            Err(_) => Ok(Box::new(FileStore::new(vault_dir.join("master.key")))),
+            Err(err) => Err(format!(
+                "{err}. Refusing to fall back to a file store unless YUME_VAULT_FILE_FALLBACK=1."
+            )),
         }
     }
     #[cfg(not(any(windows, target_os = "linux")))]
     {
         let _ = file_fallback;
+        warn_file_fallback();
         Ok(Box::new(FileStore::new(vault_dir.join("master.key"))))
     }
 }
@@ -283,7 +338,7 @@ pub fn vault_key_main() {
         eprintln!("Usage: yume-vault-key --dir <vault-dir> [--file-fallback]");
         std::process::exit(2);
     };
-    match open_store(&dir, file_fallback).and_then(|store| store.load_or_create()) {
+    match open_store(&dir, file_fallback).and_then(|store| load_or_create_key(store.as_ref(), &dir)) {
         Ok(mut key) => {
             println!("{}", base64_encode(&key));
             key.fill(0);
@@ -336,9 +391,20 @@ mod tests {
     fn file_store_round_trip() {
         let dir = temp_dir();
         let store = FileStore::new(dir.join("master.key"));
-        let first = store.load_or_create().unwrap();
-        let second = store.load_or_create().unwrap();
+        let first = load_or_create_key(&store, &dir).unwrap();
+        let second = load_or_create_key(&store, &dir).unwrap();
         assert_eq!(first, second);
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn refuses_new_key_when_grants_exist() {
+        let dir = temp_dir();
+        fs::write(dir.join("grants.sqlite"), b"existing").unwrap();
+        let store = FileStore::new(dir.join("master.key"));
+        let err = load_or_create_key(&store, &dir).unwrap_err();
+        assert!(err.contains("Refusing to create a new key"));
+        assert!(!dir.join("master.key").exists());
         let _ = fs::remove_dir_all(dir);
     }
 

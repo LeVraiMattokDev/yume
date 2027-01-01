@@ -1,6 +1,6 @@
 # Local Yume vault
 
-The API key is entered in a dedicated vault window, not in a thread. The proxy runs on the same computer as Yume. On Windows it uses a distinct standard account and DPAPI. On Linux it uses the Secret Service (GNOME Keyring or KWallet) and stores vault files under `$XDG_DATA_HOME/yume-vault` (default `~/.local/share/yume-vault`). Headless and CI sessions fall back to a `0600` file when no Secret Service is available.
+The API key is entered in a dedicated vault window, not in a thread. The proxy runs on the same computer as Yume. On Windows it uses a distinct standard account and DPAPI. On Linux it uses the Secret Service (GNOME Keyring or KWallet) and stores vault files under `$XDG_DATA_HOME/yume-vault` (default `~/.local/share/yume-vault`). Headless and CI sessions fall back to a `0600` file when no Secret Service is available, and the vault prints a warning. It never creates a replacement master key when vault data already exists.
 
 The French Windows notes remain in [SECRETS.fr.md](SECRETS.fr.md).
 
@@ -14,6 +14,7 @@ These hold on Windows and Linux:
 - Budget is reserved atomically before a provider call.
 - Revocation clears the stored key.
 - Keys and secrets are never written to logs.
+- The Linux vault admin token stays in a `0600` bootstrap file and an HttpOnly cookie. It is not placed in the URL, logs, or browser opener arguments.
 
 A local administrator, or an agent that can control the vault session, can still bypass this protection. Do not paste a key into a thread, a terminal, or the clipboard of the agent session.
 
