@@ -10,6 +10,7 @@ use tauri::Manager;
 
 mod appshot;
 mod dictation;
+pub mod vault;
 
 /// Connection info for the local daemon, written by the daemon to `~/.yume/daemon.json`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -22,12 +23,14 @@ fn data_dir() -> Option<PathBuf> {
     if let Ok(dir) = std::env::var("YUME_DATA_DIR") {
         return Some(PathBuf::from(dir));
     }
-    let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"))?;
     let folder = if option_env!("YUME_NIGHTLY_SHA").is_some() {
         ".yume-nightly"
     } else {
         ".yume"
     };
+    // Keep the daemon data folder next to HOME on every platform so the app and the
+    // daemon agree. Linux vault files use XDG separately (see gateway/store.mjs).
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;
     Some(PathBuf::from(home).join(folder))
 }
 

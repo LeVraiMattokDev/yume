@@ -2,7 +2,7 @@ import { once } from "node:events";
 import { createInterface } from "node:readline";
 import { gateway } from "./service.mjs";
 
-// Private pipes inherited from the Windows vault. Never echo input or exception details.
+// Private pipes inherited from the vault process. Never echo input or exception details.
 const respond = (data) => process.stdout.write(JSON.stringify(data) + "\n");
 const input = createInterface({ input: process.stdin, terminal: false });
 let service;

@@ -328,10 +328,14 @@ test("a reply that lands after a revocation is dropped", async (t) => {
 
 test("the proxy process listens on 127.0.0.1 only and refuses a taken port", async (t) => {
   const taken = createServer();
-  const free = await new Promise((resolve) => {
-    taken.once("error", () => resolve(false));
-    taken.listen(8787, "127.0.0.1", () => resolve(true));
-  });
+  let free = false;
+  for (let i = 0; i < 40 && !free; i++) {
+    free = await new Promise((resolve) => {
+      taken.once("error", () => resolve(false));
+      taken.listen(8787, "127.0.0.1", () => resolve(true));
+    });
+    if (!free) await new Promise((resolve) => setTimeout(resolve, 100));
+  }
   if (!free) return t.skip("port 8787 is in use");
   const dir = mkdtempSync(join(tmpdir(), "yume-proxy-"));
   const main = fileURLToPath(new URL("../gateway/main.mjs", import.meta.url));
