@@ -33,7 +33,8 @@ export function agentNote({ providers, own, allowed, rules, projectId, worktree 
   const ruleFor = (id: string) => rules.find((r) => r.providerId === id);
   const usable = providers.filter((p) => p.enabled && p.availability.state === "ready" && safeId(p.id));
   const limits = rules
-    .filter((r) => (allowed ? providers.some((p) => p.id === r.providerId) : r.providerId === own) && safeId(r.providerId))
+    // Only where it can matter: a provider the agent could start, or its own.
+    .filter((r) => (r.providerId === own || (allowed && usable.some((p) => p.id === r.providerId))) && safeId(r.providerId))
     .map((r) => {
       const names = r.allow.map(safeName).filter(Boolean);
       return names.length ? `- ${r.providerId}: only models matching ${names.join(" or ")}. Always pass one of them as model.` : `- ${r.providerId}: do not use.`;

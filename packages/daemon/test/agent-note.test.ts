@@ -65,6 +65,11 @@ describe("the note every agent gets about the other providers", () => {
     expect(text).toContain("- cursor (Cursor Agent): claude-opus-5, grok-5, gpt-6.3-astra, composer-3\n");
   });
 
+  it("names no limit for a provider the agent cannot use anyway", () => {
+    expect(note({ providers: [PROVIDERS[0]!, provider("cursor", "Cursor Agent", ["grok-5"], { availability: { state: "missing", reason: "not installed" } })] })).not.toContain("Limits");
+    expect(note({ providers: [PROVIDERS[0]!, provider("cursor", "Cursor Agent", ["grok-5"], { enabled: false })] })).not.toContain("Limits");
+  });
+
   it("replaces the list by the restriction when the user turned it off", () => {
     const text = note({ allowed: false });
     expect(text).toContain("limited this thread to its own provider (claude-code, Claude Code)");

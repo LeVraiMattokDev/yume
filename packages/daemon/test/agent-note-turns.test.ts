@@ -26,6 +26,8 @@ describe("the note about the other providers, turn after turn", () => {
       const adapter = daemon.providers.get(id)!;
       adapter.descriptor.capabilities = { ...adapter.descriptor.capabilities, mcp: true };
       vi.spyOn(adapter, "detect").mockResolvedValue({ state: "ready" });
+      // A ready agent that only tells its models in a session would be started for them.
+      if (adapter.askModels) vi.spyOn(adapter as Required<typeof adapter>, "askModels").mockResolvedValue({ models: [] });
       if (adapter.listModels) vi.spyOn(adapter as Required<typeof adapter>, "listModels").mockResolvedValue((MODELS[id] ?? []).map((m) => ({ id: m, label: m })));
       else adapter.descriptor.models.splice(0, Infinity, ...(MODELS[id] ?? []).map((m) => ({ id: m, label: m })));
       vi.spyOn(adapter, "runTurn").mockImplementation(async (ctx) => {
