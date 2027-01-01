@@ -1,5 +1,5 @@
 import { AgentMark } from "./AgentMark.tsx";
-import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { cx } from "@yume/ui";
 import type { Thread } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
@@ -8,12 +8,11 @@ import { usePhone } from "../lib/phone.ts";
 import { compactModel } from "../lib/models.ts";
 import { displayPath } from "../lib/paths.ts";
 import { FOCUS_COMPOSER_EVENT, isComposing, isTypingTarget } from "../lib/shortcuts.ts";
-import { getState, openTool, renameThread, selectThread, togglePanel, useApp } from "../state/store.ts";
+import { getState, openTool, renameThread, togglePanel, useApp } from "../state/store.ts";
 import { ComparisonChip } from "./ComparisonChip.tsx";
 import { openMenuFrom } from "./ContextMenu.tsx";
 import { Conversation, conversationMenu, revealConversation } from "./Conversation.tsx";
-import { IconAgents, IconArchive, IconBranch, IconMore, IconPanel, IconTerminal } from "./icons.tsx";
-import { SubagentDot } from "./SubagentDot.tsx";
+import { IconArchive, IconBranch, IconMore, IconPanel, IconTerminal } from "./icons.tsx";
 import { modelLabel } from "./ModelPicker.tsx";
 import { BackButton } from "./PhoneShell.tsx";
 import { Tooltip } from "./Tooltip.tsx";
@@ -33,7 +32,6 @@ export function ThreadView({ thread }: { thread: Thread }) {
     const status = s.git[thread.id];
     return status?.isRepo ? status.branch ?? t.git.detached : thread.worktree?.branch;
   });
-  const parent = useApp((s) => (thread.parentThreadId ? s.threads.find((t) => t.id === thread.parentThreadId) : undefined));
   const project = useApp((s) => s.projects.find((p) => p.id === thread.projectId));
   // The folder says which project it is, unless they go by different names.
   const projectName = project && !project.scratch && !project.path.endsWith(project.name) ? project.name : null;
@@ -104,17 +102,6 @@ export function ThreadView({ thread }: { thread: Thread }) {
               {project?.scratch ? t.welcome.noProject : displayPath(thread.worktree ? (project?.path ?? thread.cwd) : thread.cwd, homeDir)}
             </span>
             <ComparisonChip threadId={thread.id} />
-            {parent && (
-              <button
-                type="button"
-                onClick={() => void selectThread(parent.id)}
-                className="flex min-w-0 shrink items-center gap-1 rounded-full bg-cloud-line px-2 py-px text-ink-soft hover:bg-cloud-shade hover:text-ink"
-                title={t.subagents.openParent}
-              >
-                <IconAgents width={12} height={12} className="shrink-0" />
-                <span className="truncate">{parent.title}</span>
-              </button>
-            )}
           </p>
         </div>
         {/* A phone has no room for the terminal and the tools. */}
@@ -137,7 +124,6 @@ export function ThreadView({ thread }: { thread: Thread }) {
           </ToolbarButton>
         </div>
       </header>
-      <Subagents thread={thread} />
 
       <Conversation thread={thread} />
 
@@ -367,52 +353,5 @@ function TerminalArea({ thread, section, autoFocus }: { thread: Thread; section:
         <TerminalPanel thread={thread} autoFocus={autoFocus} />
       </Suspense>
     </div>
-  );
-}
-
-const NO_THREADS: Thread[] = [];
-
-/** Sub-agents started from this thread (over MCP), live: state, agent when it is another one, one click to open. */
-function Subagents({ thread }: { thread: Thread }) {
-  const t = useT();
-  const all = useApp((s) => s.threads);
-  const providers = useApp((s) => s.providers);
-  const children = useMemo(() => {
-    const list = all.filter((x) => x.parentThreadId === thread.id);
-    return list.length ? list.sort((a, b) => a.createdAt - b.createdAt) : NO_THREADS;
-  }, [all, thread.id]);
-  if (!children.length) return null;
-  const running = children.filter((x) => x.status === "running").length;
-
-  return (
-    <nav aria-label={t.subagents.title} className="flex items-center gap-2 border-b border-cloud-line px-7 py-2 phone:px-3">
-      <span className="flex shrink-0 items-center gap-1.5 text-xs font-medium text-ink-mute" title={t.subagents.count(children.length, running)}>
-        <IconAgents width={15} height={15} />
-        {t.subagents.title}
-      </span>
-      <ul className="yume-scroll flex min-w-0 flex-1 gap-1.5 overflow-x-auto py-0.5">
-        {children.map((child) => {
-          const agent = modelLabel(providers, { providerId: child.providerId, model: child.model }, t);
-          return (
-            <li key={child.id} className="shrink-0">
-              <button
-                type="button"
-                onClick={() => void selectThread(child.id)}
-                title={`${child.title} (${agent.provider}, ${agent.model})`}
-                className={cx(
-                  "yume-press flex max-w-[260px] items-center gap-2 rounded-chip bg-cloud-warm px-2.5 py-1 text-xs text-ink ring-1 ring-cloud-shade hover:bg-cloud-line hover:ring-sky/40",
-                  child.archivedAt !== null && "opacity-60",
-                )}
-              >
-                <AgentMark id={child.providerId} size={14} />
-                <SubagentDot thread={child} />
-                <span className="min-w-0 truncate font-medium">{child.title}</span>
-                {child.providerId !== thread.providerId && <span className="shrink-0 text-ink-mute">{agent.provider}</span>}
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-    </nav>
   );
 }

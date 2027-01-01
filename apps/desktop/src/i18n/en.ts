@@ -1296,10 +1296,10 @@ export const en = {
     deleteNote: "Their worktrees and their branches go with them, and so does any other git repository in those folders. What was never merged or pushed is lost.",
   },
   subagents: {
-    title: "Sub-agents",
-    state: { running: "Running", done: "Done", failed: "Failed", archived: "Archived" },
+    state: { waiting: "Waiting", running: "Running", done: "Done", failed: "Failed", archived: "Archived" },
     count: (n: number, running: number) => `${n === 1 ? "1 sub-agent" : `${n} sub-agents`}${running ? `, ${running} running` : ""}`,
-    openParent: "Open parent thread",
+    of: (parent: string, n: number, running: number) => `${n === 1 ? "1 sub-agent" : `${n} sub-agents`} of ${parent}${running ? `, ${running} running` : ""}`,
+    under: (parent: string, level: number) => `Sub-agent of ${parent}, level ${level}`,
   },
   whatsNew: {
     title: "What's new",

@@ -48,6 +48,8 @@ export const en = {
   noAttention: "No requests or errors",
   noUnread: "No new replies",
   clearFilters: "Clear filters",
+  showAgents: "Show sub-agents",
+  hideAgents: "Hide sub-agents",
   today: "Today",
   earlier: "Earlier",
   archive: "Archived",

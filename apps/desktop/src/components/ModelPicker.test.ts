@@ -18,13 +18,18 @@ describe("modelLabel", () => {
 
 describe("contenderName", () => {
   const agents = [
-    { id: "claude-code", label: "Claude Code", models: [{ id: "claude-opus-5-5", label: "Claude Opus 5.5" }] },
+    { id: "claude-code", label: "Claude Code", defaultModel: "claude-sonnet-5-5", models: [{ id: "claude-opus-5-5", label: "Claude Opus 5.5" }, { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5" }] },
     { id: "gemini", label: "Gemini CLI", models: [{ id: "", label: "Default model" }] },
-    { id: "cursor", label: "Cursor", models: [{ id: "", label: "Default model" }] },
+    { id: "codex", label: "Codex", models: [{ id: "", label: "Default model", hint: "GPT-6.3 Codex", resolved: "gpt-6.3-codex" }] },
+    { id: "mistral-vibe", label: "Mistral Vibe CLI", models: [{ id: "", label: "Default model", hint: "Mistral Large 4", resolved: "mistral-large-4-0" }] },
+    { id: "cursor", label: "Cursor", models: [{ id: "", label: "Default model", hint: "config.toml" }] },
   ] as ProviderInfo[];
 
-  it("is the model, or the agent when nobody chose one", () => {
+  it("is the model, a resolved default, or the agent when none is known", () => {
     expect(contenderName(agents, { providerId: "claude-code", model: "claude-opus-5-5" }, en)).toBe("Opus 5.5");
+    expect(contenderName(agents, { providerId: "claude-code", model: null }, en)).toBe("Sonnet 5.5");
+    expect(contenderName(agents, { providerId: "codex", model: null }, en)).toBe("GPT-6.3 Codex");
+    expect(contenderName(agents, { providerId: "mistral-vibe", model: null }, en)).toBe("Large 4");
     expect(contenderName(agents, { providerId: "gemini", model: null }, en)).toBe("Gemini CLI");
     expect(contenderName(agents, { providerId: "cursor", model: "" }, en)).toBe("Cursor");
   });

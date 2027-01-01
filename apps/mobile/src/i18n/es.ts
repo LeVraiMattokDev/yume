@@ -49,6 +49,8 @@ export const es: MobileMessages = {
   noAttention: "No hay solicitudes ni errores",
   noUnread: "No hay respuestas nuevas",
   clearFilters: "Borrar filtros",
+  showAgents: "Mostrar los subagentes",
+  hideAgents: "Ocultar los subagentes",
   today: "Hoy",
   earlier: "Antes",
   archive: "Archivados",
