@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { ModelUsage, UsageReport } from "@yume/protocol";
-import { axisTicks, labelledSlices, quotaPace, summarize, totalTokens } from "./usage.ts";
+import type { LocalUsage, ModelUsage, ProviderUsage, UsageReport } from "@yume/protocol";
+import { en } from "../i18n/en.ts";
+import { axisTicks, labelledSlices, limitsOrder, localText, noLimitsText, quotaPace, summarize, totalTokens } from "./usage.ts";
 
 const HOUR = 3_600_000;
 
@@ -36,6 +37,33 @@ describe("token totals", () => {
 
   it("reads a daemon that sends no cache counts", () => {
     expect(totalTokens({ inputTokens: 100, outputTokens: 20 })).toBe(120);
+  });
+});
+
+describe("limits cards", () => {
+  const card = (providerId: string, status: ProviderUsage["status"]) => ({ providerId, status }) as ProviderUsage;
+
+  it("keeps the same order whatever the daemon sends, agents without limits last", () => {
+    const cards = [card("cursor", "unsupported"), card("mistral-vibe", "ok"), card("gemini", "unsupported"), card("new-agent", "ok"), card("codex", "error"), card("claude-code", "pending")];
+    const wanted = ["claude-code", "codex", "mistral-vibe", "new-agent", "gemini", "cursor"];
+    expect(limitsOrder(cards).map((u) => u.providerId)).toEqual(wanted);
+    expect(limitsOrder(cards.toReversed()).map((u) => u.providerId)).toEqual(wanted);
+  });
+
+  it("tells the tokens that were counted from the requests without a count", () => {
+    const text = (turns: number, inputTokens: number, unmeasured?: number) =>
+      localText(en.usage, { turns, inputTokens, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: null, unmeasured } as LocalUsage, String, String);
+    expect(text(0, 0, 0)).toBe("Nothing yet");
+    expect(text(4, 290, 0)).toBe("4 requests, 290 tokens");
+    expect(text(4, 290, 3)).toBe("4 requests, 290 tokens (3 without a token count)");
+    expect(text(3, 0, 3)).toBe("3 requests, token count unknown");
+    // A daemon that does not tell.
+    expect(text(1, 290)).toBe("1 request, 290 tokens");
+  });
+
+  it("does not say that Cursor has no limits", () => {
+    expect(noLimitsText(en.usage, "cursor")).toContain("/usage");
+    expect(noLimitsText(en.usage, "gemini")).toBe(en.usage.unavailable);
   });
 });
 

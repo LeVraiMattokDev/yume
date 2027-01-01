@@ -44,6 +44,7 @@ import { prettyModelId } from "./providers/models.ts";
 import { turnShare } from "./providers/tokens.ts";
 import type { ApprovalDecision, ApprovalRequest, ProviderAdapter, ProviderEvent, SharedContext, StoredAttachment, YumeMcpAccess } from "./providers/types.ts";
 import { ReplySaver } from "./reply-saver.ts";
+import { ShellRuns } from "./shell-runs.ts";
 import { newId, type Store } from "./store.ts";
 import type { SendReceipt } from "./send-receipts.ts";
 import { copyIgnored, LostWorktree, runCommand, worktreeTop } from "./worktree-setup.ts";
@@ -725,10 +726,14 @@ export class TurnRunner {
     let usage: TurnUsage | undefined;
     /** Exact model the agent says it ran (the thread may hold an alias or nothing). */
     let served: string | undefined;
+    /** The agent opened a session or answered: the turn counts, even when it fails before telling its tokens. */
+    let reached = false;
+    const shellRuns = new ShellRuns((run, key) => this.store.logUsage("cursor", run.model, run.usage, Date.now(), `${turnId}:${key}`));
     const saver = new ReplySaver(() => this.store.saveMessage(assembler.message));
     const toolCategories = new Map<string, string | undefined>();
 
     const onEvent = (e: ProviderEvent) => {
+      reached ||= e.type === "session" || e.type === "text.delta" || e.type === "usage";
       switch (e.type) {
         case "session":
           this.openSession(threadId, thread.providerId, e.sessionId);
@@ -757,11 +762,13 @@ export class TurnRunner {
         case "error":
           return;
         case "tool.start":
+          shellRuns.start(e.toolId, e.input);
           // Paths shown relative to the thread's folder.
           e = { ...e, title: relativeTitle(e.title, cwd), ...((thread.bakuId ? this.describeBakuTool(thread, e) : describeArtifactCall(e)) ?? describeReading(e)) };
           toolCategories.set(e.toolId, e.category);
           break;
         case "tool.end":
+          shellRuns.end(e.toolId, e.output, e.isError);
           if (TOUCHES_GIT.has(toolCategories.get(e.toolId) ?? "")) this.bus.publish({ type: "git.changed", threadId });
           break;
         case "context":
@@ -864,7 +871,11 @@ export class TurnRunner {
         attachments: stored,
         yumeMcp,
         scratchDir,
-        requestApproval: (req) => this.requestApproval(threadId, req),
+        requestApproval: async (req) => {
+          const decision = await this.requestApproval(threadId, req);
+          if (decision === "deny" && req.toolId) shellRuns.drop(req.toolId);
+          return decision;
+        },
         signal: ctrl.signal,
         emit,
       });
@@ -890,7 +901,7 @@ export class TurnRunner {
         (err: unknown) => {
           const message = err instanceof Error ? err.message : String(err);
           drainAfter = turn.steered;
-          if (usage) this.store.logUsage(thread.providerId, usage.model ?? served ?? thread.model, usage, Date.now(), turnId);
+          if (reached) this.store.logUsage(thread.providerId, usage?.model ?? served ?? thread.model, usage, Date.now(), turnId);
           assembler.finish("error");
           this.store.saveMessage(assembler.message);
           this.bus.publish({ type: "turn.failed", threadId, turnId, error: message, at: Date.now() });
@@ -900,6 +911,7 @@ export class TurnRunner {
       )
       .finally(() => {
         saver.stop();
+        attempt(threadId, () => shellRuns.close());
         // First, in case the rest fails (full disk, folder still held by a program the agent left).
         this.running.delete(threadId);
         finishTurn();

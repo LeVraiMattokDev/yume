@@ -1,6 +1,6 @@
 import type { ProviderInfo, ProviderUsage, QuotaWindow, UsagePeriod, UsageReport } from "@yume/protocol";
 import { formatCount, formatTokens, formatTokensTick, formatUsd, formatUsdTick } from "@yume/desktop/src/lib/format.ts";
-import type { Amount, Metric } from "@yume/desktop/src/lib/usage.ts";
+import { limitsOrder, type Amount, type Metric } from "@yume/desktop/src/lib/usage.ts";
 
 const BILLION = 1_000_000_000;
 /** "2,150M": the desktop app shortens billions with a compact notation that not every engine has. */
@@ -24,9 +24,7 @@ export function tickText(metric: Metric, n: number, step: number): string {
 /** Those with something to say about their limits: agents that are off or not installed have not. */
 export function limitsShown(usage: ProviderUsage[], providers: ProviderInfo[]): ProviderUsage[] {
   const off = new Set(providers.filter((p) => p.enabled === false).map((p) => p.id));
-  return usage
-    .filter((u) => u.status !== "missing" && !off.has(u.providerId))
-    .sort((a, b) => Number(a.status === "unsupported") - Number(b.status === "unsupported"));
+  return limitsOrder(usage.filter((u) => u.status !== "missing" && !off.has(u.providerId)));
 }
 
 /** Why the limits on show are older than the last check: the daemon keeps them, with status "ok", when a check fails. */

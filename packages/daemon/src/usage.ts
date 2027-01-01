@@ -18,6 +18,10 @@ const DAY = 24 * HOUR;
 const HIDDEN = ["mock"];
 /** Free reads are reused for this long unless the user asks for a refresh. */
 const FRESH_MS = 60_000;
+/** A plan rarely changes, and reading it starts the CLI. */
+const PLAN_FRESH_MS = HOUR;
+/** Agents that tell their plan but not what is left of it. */
+const PLAN_ONLY = ["cursor"];
 
 /**
  * Subscription usage per provider, from what each CLI really exposes:
@@ -25,7 +29,9 @@ const FRESH_MS = 60_000;
  * - Antigravity: `agy usage --json` (free);
  * - Claude Code: `rate_limit_event` seen during turns; a check sends a tiny Haiku request;
  * - Mistral Vibe: `_account/read` after each turn; a check is free but takes the time Vibe needs to start;
- * - Gemini CLI, Cursor Agent: no quota exposed, only what Yume counted locally.
+ * - Cursor Agent: the plan only (`about --format json`, free). Its limits only show in its own
+ *   terminal app (`/usage`), which no option or output format gives;
+ * - Gemini CLI: nothing exposed, only what Yume counted locally.
  * Numbers are never estimated: without data, the status says so.
  */
 export class UsageService {
@@ -48,7 +54,7 @@ export class UsageService {
         // A paid or slow check only on an explicit request for that provider.
         if (REFRESH[info.id] !== "free") return opts.refresh && opts.providerId === info.id ? this.read(info) : undefined;
         const last = this.settings.quota(info.id);
-        if (!opts.refresh && last && now - last.checkedAt < FRESH_MS) return;
+        if (!opts.refresh && last && now - last.checkedAt < (PLAN_ONLY.includes(info.id) ? PLAN_FRESH_MS : FRESH_MS)) return;
         return this.read(info);
       }),
     );
@@ -140,6 +146,7 @@ export class UsageService {
     if (!["ready", "checking"].includes(info.availability.state)) return { status: "missing", quota: null };
     if (!REFRESH[info.id]) return { status: "unsupported", quota: null };
     const quota = this.settings.quota(info.id);
+    if (PLAN_ONLY.includes(info.id)) return { status: "unsupported", quota };
     const error = this.errors.get(info.id);
     if (quota) return { status: "ok", quota, ...(error ? { error } : {}) };
     if (error) return { status: "error", quota: null, error };
@@ -177,6 +184,7 @@ const add = (sum: number | null, n: number | null) => (n === null ? sum : (sum ?
 const REFRESH: Record<string, ProviderUsage["refresh"]> = {
   codex: "free",
   antigravity: "free",
+  cursor: "free",
   "claude-code": "request",
   "mistral-vibe": "slow",
 };
@@ -189,6 +197,12 @@ const READERS: Record<string, Reader> = {
     const out = await captureOutput(command, ["usage", "--json"], 20_000);
     if (!out) throw new Error("agy usage failed");
     return agyQuota(out);
+  },
+  cursor: async (command, settings) => {
+    const out = await captureOutput(command, ["about", "--format", "json"], 15_000);
+    const plan = out === null ? undefined : cursorPlan(out);
+    // No answer (offline, older CLI): the plan last read stands.
+    return { groups: [], plan: plan === undefined ? (settings.quota("cursor")?.plan ?? null) : plan, checkedAt: Date.now() };
   },
   "claude-code": async (command, settings) => {
     const { quota, model } = await probeClaude(command);
@@ -228,6 +242,22 @@ export function agyQuota(json: string, now = Date.now()): ProviderQuota | null {
     if (windows.length) groups.push({ name: typeof g.name === "string" ? g.name : null, windows });
   }
   return groups.length ? { groups, plan: null, checkedAt: now } : null;
+}
+
+/* ------------------------------------------------------------------ */
+/* Cursor                                                              */
+/* ------------------------------------------------------------------ */
+
+/** `agent about --format json`: the plan, null when signed out or unknown to Cursor; undefined when the output is something else. */
+export function cursorPlan(json: string): string | null | undefined {
+  let parsed: { subscriptionTier?: unknown } | null;
+  try {
+    parsed = JSON.parse(json);
+  } catch {
+    return undefined;
+  }
+  const plan = parsed?.subscriptionTier;
+  return typeof plan === "string" && plan ? plan : plan === null ? null : undefined;
 }
 
 /* ------------------------------------------------------------------ */

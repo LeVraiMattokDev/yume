@@ -476,6 +476,8 @@ export interface LocalUsage {
   cacheReadTokens: number;
   cacheWriteTokens: number;
   costUsd: number | null;
+  /** Turns among `turns` whose agent gave no token count. Absent from a daemon that does not tell. */
+  unmeasured?: number;
 }
 
 /** One entry of a project folder (Files tool). Paths are relative to the thread's folder, with "/". */
@@ -597,7 +599,7 @@ export interface ProviderUsage {
   /**
    * - ok: `quota` holds the provider's own numbers;
    * - pending: supported, nothing read yet (Claude Code: after the first turn or a check);
-   * - unsupported: the CLI does not expose its quota;
+   * - unsupported: the CLI does not expose its quota (`quota` may still hold the plan, without any group);
    * - missing: CLI not installed;
    * - error: the check failed (`error`).
    */

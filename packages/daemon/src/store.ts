@@ -404,9 +404,11 @@ export class Store {
 
   /** Turns and tokens spent through Yume for one provider since `since` (ms epoch). */
   usageSince(providerId: string, since: number): LocalUsage {
+    const turn = sql`coalesce(${usageLog.turnId}, 'row' || ${usageLog.id})`;
     const row = this.db
       .select({
-        turns: sql<number>`count(distinct coalesce(${usageLog.turnId}, 'row' || ${usageLog.id}))`,
+        turns: sql<number>`count(distinct ${turn})`,
+        measured: sql<number>`count(distinct case when ${usageLog.inputTokens} + ${usageLog.outputTokens} + ${usageLog.cacheReadTokens} + ${usageLog.cacheWriteTokens} > 0 then ${turn} end)`,
         inputTokens: sql<number>`coalesce(sum(${usageLog.inputTokens}), 0)`,
         outputTokens: sql<number>`coalesce(sum(${usageLog.outputTokens}), 0)`,
         cacheReadTokens: sql<number>`coalesce(sum(${usageLog.cacheReadTokens}), 0)`,
@@ -423,6 +425,7 @@ export class Store {
       cacheReadTokens: row?.cacheReadTokens ?? 0,
       cacheWriteTokens: row?.cacheWriteTokens ?? 0,
       costUsd: row?.costUsd ?? null,
+      unmeasured: (row?.turns ?? 0) - (row?.measured ?? 0),
     };
   }
 
