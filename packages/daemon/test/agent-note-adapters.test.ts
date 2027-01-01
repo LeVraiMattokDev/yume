@@ -95,6 +95,19 @@ process.stdin.on("end", () => require("node:fs").writeFileSync(${JSON.stringify(
     expect(inside(new ClaudeCodeProvider("pipe")).buildInvocation(context({ instructions: null }), false).args).not.toContain("--append-system-prompt");
   });
 
+  it("Claude Code: flattens newlines in --append-system-prompt on Windows", () => {
+    const actual = Object.getOwnPropertyDescriptor(process, "platform")!;
+    Object.defineProperty(process, "platform", { value: "win32", configurable: true });
+    try {
+      const { args } = inside(new ClaudeCodeProvider("pipe")).buildInvocation(context(), false);
+      const appended = args[args.indexOf("--append-system-prompt") + 1]!;
+      expect(appended).not.toContain("\n");
+      expect(appended).toBe(NOTE.replace(/\n/g, " "));
+    } finally {
+      Object.defineProperty(process, "platform", actual);
+    }
+  });
+
   it.skipIf(process.platform === "win32").each([
     ["Codex headless", () => new CodexProvider("pipe")],
     ["Gemini CLI headless", () => new GeminiProvider("pipe")],
@@ -107,13 +120,21 @@ process.stdin.on("end", () => require("node:fs").writeFileSync(${JSON.stringify(
     expect(prompt).toContain(`${NOTE}\n\nList the files`);
   });
 
-  const codex = (patch: Partial<TurnContext>) =>
-    textOf((emit) => runCodexAppServerTurn(context({ ...patch, emit }), { launch: { command: process.execPath, args: [fixture("fake-codex-app-server.mjs")] }, clientVersion: "test" }));
+  const codex = (patch: Partial<TurnContext>, env?: Record<string, string>) =>
+    textOf((emit) => runCodexAppServerTurn(context({ ...patch, emit }), { launch: { command: process.execPath, args: [fixture("fake-codex-app-server.mjs")], env }, clientVersion: "test" }));
 
   it("Codex app-server: developer instructions, after the user's own", async () => {
     const text = await codex({});
     expect(text).toContain(`developer=[Be brief.\n\n${NOTE}]`);
     expect(text).not.toContain("input=[");
+  });
+
+  it("Codex app-server: falls back to the message when config/read fails, without overwriting developer_instructions", async () => {
+    const note = vi.fn((fresh: boolean, carried: boolean) => (fresh && carried ? null : `${NOTE}\n\n`));
+    const text = await codex({ note }, { FAKE_CODEX_NO_CONFIG: "1" });
+    expect(note).toHaveBeenCalledWith(true, false);
+    expect(text).not.toContain("developer=[");
+    expect(text).toContain(`input=[${NOTE}\n\nList the files]`);
   });
 
   it("Codex app-server: a resumed thread also gets a changed note with the message", async () => {

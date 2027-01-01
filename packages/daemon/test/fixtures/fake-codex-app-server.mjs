@@ -78,6 +78,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       thread = { ...params, id: params.threadId };
       return send({ id, result: { thread: { id: thread.id }, model: params.model ?? "fake-codex" } });
     case "config/read":
+      if (process.env.FAKE_CODEX_NO_CONFIG) return send({ id, error: { code: -32601, message: "config/read unavailable" } });
       return send({ id, result: { config: { developer_instructions: "Be brief." } } });
     case "thread/start":
       thread = { ...params, id: "thr-new" };

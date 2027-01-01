@@ -226,4 +226,28 @@ describe("the note about the other providers, turn after turn", () => {
     expect(preview.text).toContain("<yume_note>");
     expect((await send(thread)).ctx.instructions).toBe(preview.text);
   });
+
+  it("keeps Cursor's limit while discovery is checking, then resends the note once Cursor is ready", async () => {
+    const cursor = daemon.providers.get("cursor")!;
+    let finishCheck!: (availability: { state: "ready" }) => void;
+    const originalCheckEvery = cursor.checkEveryMs;
+    Object.assign(cursor, { checkEveryMs: 30_000 });
+    vi.spyOn(cursor, "detect").mockImplementationOnce(() => new Promise((resolve) => (finishCheck = resolve)));
+    daemon.providers.invalidate();
+    try {
+      const thread = await create("gemini");
+      const first = await send(thread);
+      expect(first.sent).toContain("Limits, which override this note:\n- cursor: only models matching grok or composer.");
+      expect(first.sent).not.toContain("- cursor (Cursor Agent):");
+
+      finishCheck({ state: "ready" });
+      await until("cursor ready", async () => (await daemon.providers.list()).find((p) => p.id === "cursor")?.availability.state === "ready");
+
+      const second = await send(thread);
+      expect(second.sent).toContain("- cursor (Cursor Agent): grok-5\n");
+      expect(second.sent).toContain("- cursor: only models matching grok or composer.");
+    } finally {
+      Object.assign(cursor, { checkEveryMs: originalCheckEvery });
+    }
+  });
 });

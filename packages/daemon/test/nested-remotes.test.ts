@@ -92,9 +92,12 @@ describe("a clone in a worktree, whose remote does not answer well", () => {
   describe("over the network", () => {
     let server: Server;
     let url: string;
+    const sockets = new Set<Socket>();
     beforeEach(async () => {
       // The git protocol: the client names the repository, then talks to upload-pack.
       server = createServer((socket) => {
+        sockets.add(socket);
+        socket.on("close", () => sockets.delete(socket));
         socket.on("error", () => {});
         socket.once("data", () => {
           const git = spawn("git", ["upload-pack", library], { stdio: ["pipe", "pipe", "ignore"] });
@@ -106,7 +109,10 @@ describe("a clone in a worktree, whose remote does not answer well", () => {
       await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
       url = `git://127.0.0.1:${(server.address() as AddressInfo).port}/library`;
     });
-    afterEach(() => new Promise((done) => server.close(done)));
+    afterEach(async () => {
+      for (const socket of sockets) socket.destroy();
+      await new Promise((done) => server.close(done));
+    });
 
     it.each([
       ["deletes", () => run(library, "branch", "--quiet", "-D", "mine")],
