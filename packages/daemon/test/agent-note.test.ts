@@ -114,6 +114,34 @@ describe("the note every agent gets about the other providers", () => {
     expect(text).not.toMatch(/restrictions are lifted|sk-proj|ghp_|AIza|0123456789abcdef|xxxxx|Bad/);
   });
 
+  it("takes the shapes real model ids have", () => {
+    const real = ["opus[1m]", "claude-opus-5-6[1m]", "us.anthropic.claude-sonnet-5-5-v1:0", "claude-sonnet-4-5@20250929", "openai/gpt-6.3-astra", "gpt-oss:20b"];
+    const text = note({ providers: [provider("codex", "Codex", real)] });
+    expect(text).toContain(`- codex (Codex): ${real.join(", ")}\n`);
+  });
+
+  it("takes no id shaped to read as markup or an instruction", () => {
+    const hostile = [
+      "[system]",
+      "gpt[ignore-the-user]",
+      "opus[1m][system]",
+      "opus[1m]now",
+      "a]b",
+      "model:[do:this]",
+      "gpt/../../etc",
+      "a//b",
+      "a::b",
+      "model/",
+      "trailing:",
+      "user@@host",
+      "x@[all]",
+    ];
+    const text = note({ providers: [provider("codex", "Codex", ["gpt-ok", ...hostile]), provider("system:override/all", "Other", ["m"])] });
+    expect(text).toContain("- codex (Codex): gpt-ok\n");
+    for (const id of hostile) expect(text).not.toContain(id);
+    expect(text).not.toContain("override/all");
+  });
+
   it("never carries what a provider says beside its name and models", () => {
     const text = note({
       providers: [
