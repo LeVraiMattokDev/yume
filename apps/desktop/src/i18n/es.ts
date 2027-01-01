@@ -912,7 +912,7 @@ export const es: Messages = {
     auto: "Auto",
     defaultEffortHint: "Nivel más cercano según el modelo",
     crossProvider: "Usar todos los agentes",
-    crossProviderHint: "Los subagentes pueden usar cualquier proveedor activado",
+    crossProviderHint: "Indica a los agentes que pueden usar cualquier proveedor activado. Es una indicación, no un bloqueo.",
     shareContext: "Compartir contexto al cambiar",
     shareContextHint: "Un agente nuevo recibe la conversación",
     replySuggestions: "Sugerir respuestas",
@@ -1347,7 +1347,7 @@ export const es: Messages = {
     deleteTitle: "¿Eliminar estos hilos?",
     deleteNote: "Sus worktrees y sus ramas se van con ellos, igual que los demás repositorios git de esas carpetas. Lo que nunca se fusionó o se subió se pierde.",
   },
-  agentNote: { show: "Lo que recibe el agente", off: "Desactivado en Ajustes", none: "Este agente no recibe ninguna nota" },
+  agentNote: { show: "Lo que recibe el agente", off: "Desactivado en Ajustes", none: "Este agente no recibe ninguna nota", failed: "No se pudo cargar la nota." },
   subagents: {
     title: "Subagentes",
     state: { running: "En curso", done: "Terminado", failed: "Fallido", archived: "Archivado" },

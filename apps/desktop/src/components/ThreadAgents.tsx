@@ -40,14 +40,42 @@ export function ThreadAgents({ threadId, onShowNote }: { threadId: string; onSho
 
 /** The note the thread's next turn goes with, as the agent reads it. */
 export function AgentNote({ threadId, onClose }: { threadId: string; onClose: () => void }) {
+  /** Undefined while asked; null: this agent gets none. */
   const [note, setNote] = useState<string | null>();
+  const [failed, setFailed] = useState(false);
+  const [asked, setAsked] = useState(0);
   const t = useT();
   useEffect(() => {
-    attempt(call("threads.agentNote", { threadId }).then(({ text }) => setNote(text)));
-  }, [threadId]);
+    let gone = false;
+    setFailed(false);
+    call("threads.agentNote", { threadId }).then(
+      ({ text }) => {
+        if (!gone) setNote(text);
+      },
+      () => {
+        if (!gone) setFailed(true);
+      },
+    );
+    return () => {
+      gone = true;
+    };
+  }, [threadId, asked]);
   return createPortal(
     <Modal title={t.agentNote.show} onClose={onClose}>
-      {note !== undefined && <pre className="font-sans text-sm leading-relaxed whitespace-pre-wrap text-ink wrap-anywhere">{note ?? t.agentNote.none}</pre>}
+      {failed ? (
+        <div role="alert" className="flex items-center justify-between gap-3 text-sm text-ink">
+          <p className="min-w-0">{t.agentNote.failed}</p>
+          <button type="button" onClick={() => setAsked((n) => n + 1)} className="shrink-0 rounded-chip px-3 py-1.5 font-medium text-sky-ink hover:bg-sky/10 pointer-coarse:py-2.5">
+            {t.common.retry}
+          </button>
+        </div>
+      ) : note === undefined ? (
+        <p role="status" className="text-sm text-ink-mute">
+          {t.common.loading}
+        </p>
+      ) : (
+        <pre className="font-sans text-sm leading-relaxed whitespace-pre-wrap text-ink wrap-anywhere">{note ?? t.agentNote.none}</pre>
+      )}
     </Modal>,
     document.body,
   );
