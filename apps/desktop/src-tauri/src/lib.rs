@@ -8,8 +8,6 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 use tauri::Manager;
 
-#[cfg(target_os = "linux")]
-mod appimage;
 mod appshot;
 mod dictation;
 pub mod vault;
@@ -213,8 +211,6 @@ async fn ensure_local_daemon(app: tauri::AppHandle) -> Result<DaemonConnection, 
             .open(dir.join("daemon.log"))
             .map_err(|e| e.to_string())?;
         let started = std::time::SystemTime::now();
-        #[cfg(target_os = "linux")]
-        appimage::prepare_daemon(&mut cmd);
         cmd.stdin(Stdio::null())
             .stdout(log.try_clone().map_err(|e| e.to_string())?)
             .stderr(log);
