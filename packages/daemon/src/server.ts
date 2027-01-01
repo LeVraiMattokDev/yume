@@ -28,7 +28,7 @@ import type { DaemonConfig } from "./config.ts";
 import type { DeviceService } from "./devices.ts";
 import type { McpManager } from "./mcp/manager.ts";
 import type { ProviderRegistry } from "./providers/registry.ts";
-import { GitError, committedDiff, gitBranch, gitCommit, gitCommitDiff, gitCommitFiles, gitDiff, gitDiscard, gitDiscardAll, gitHistory, gitLog, gitMerge, gitOverview, gitPullRequest, gitStatus, isGitRepo, openFolderInEditor, openInEditor, revealFolder, yumeStar, type ThreadHistory } from "./git.ts";
+import { GitError, committedDiff, committedRootDiff, gitBranch, gitCommit, gitCommitDiff, gitCommitFiles, gitDiff, gitDiscard, gitDiscardAll, gitHistory, gitLog, gitMerge, gitOverview, gitPullRequest, gitRootBranch, gitStatus, isGitRepo, openFolderInEditor, openInEditor, revealFolder, yumeStar, type ThreadHistory } from "./git.ts";
 import { handleYumeMcpRequest } from "./mcp/yume-server.ts";
 import type { Store } from "./store.ts";
 import type { TerminalManager } from "./terminal.ts";
@@ -324,6 +324,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     "git.diff": (p) => {
       const thread = requireThread(p.threadId);
       if (!p.committed) return gitDiff(thread.cwd, p.path, { oldPath: p.oldPath, images: p.images });
+      if (!thread.worktree) return committedRootDiff(requireProject(thread.projectId).path, thread, p.path, { oldPath: p.oldPath, images: p.images });
       const { worktree, project } = worktreeOf(thread);
       return committedDiff(project.path, worktree, p.path, { oldPath: p.oldPath, images: p.images });
     },
@@ -341,6 +342,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       }),
     "git.commit": (p) => gitChange(p.threadId, async (thread) => gitCommit(await writableFolder(thread, p.expectedRevision), p.message, p.paths)),
     "git.branch": (p) => gitAction(p.threadId, (thread) => {
+      if (!thread.worktree) return gitRootBranch(requireProject(thread.projectId).path, thread);
       const { worktree, project } = worktreeOf(thread);
       return gitBranch(project.path, worktree);
     }, false),

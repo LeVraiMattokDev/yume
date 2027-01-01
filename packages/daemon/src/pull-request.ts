@@ -37,26 +37,37 @@ interface GhCandidate {
   number: number;
   state: string;
   headRepositoryOwner?: { login?: string } | null;
+  headRepository?: { name?: string; nameWithOwner?: string } | null;
 }
 
 const DETAILS = "number,title,url,state,isDraft,reviewDecision,latestReviews,mergeable,baseRefName,headRefOid,additions,deletions,changedFiles,statusCheckRollup";
+const LIST = "number,state,headRepositoryOwner,headRepository";
 const GH_PATIENCE_MS = 15_000;
 /** Every window and every tab switch may ask: GitHub hears about it this often at most. */
 const KEPT_MS = 10_000;
 
 /** Reads the pull request of a branch with the GitHub CLI, with the account the user gave it. */
 export class PullRequests {
-  private readonly reads = new Map<string, { at: number; report: Promise<PullRequestReport> }>();
+  private readonly reads = new Map<string, { at: number; pending: boolean; report: Promise<PullRequestReport> }>();
 
   read({ top, branch }: Pick<ThreadHistory, "top" | "branch">, refresh = false): Promise<PullRequestReport> {
     const key = `${top}\0${branch}`;
     const now = Date.now();
     const kept = this.reads.get(key);
+    // One GitHub round trip at a time: a second window, or a refresh while one is in flight, waits for it.
+    if (kept?.pending) return kept.report;
     if (kept && !refresh && now - kept.at < KEPT_MS) return kept.report;
-    for (const [other, { at }] of this.reads) if (now - at >= KEPT_MS) this.reads.delete(other);
+    for (const [other, { at, pending }] of this.reads) if (!pending && now - at >= KEPT_MS) this.reads.delete(other);
     const report = readPullRequest(top, branch);
-    this.reads.set(key, { at: now, report });
-    report.catch(() => this.reads.delete(key));
+    const entry = { at: now, pending: true, report };
+    this.reads.set(key, entry);
+    report.then(
+      () => {
+        entry.pending = false;
+        entry.at = Date.now();
+      },
+      () => this.reads.delete(key),
+    );
     return report;
   }
 
@@ -72,12 +83,13 @@ async function readPullRequest(top: string, branch: string | null): Promise<Pull
   const address = repoAddress(remote.url);
   if (!address || /gitlab|bitbucket/i.test(address.host)) return { state: "unsupported" };
   if (!branch) return { state: "none" };
-  // `=` keeps a branch that starts with a dash from being read as an option.
-  const listed = await gh(top, ["pr", "list", `--head=${branch}`, "--state=all", "--limit=30", "--json=number,state,headRepositoryOwner"]);
+  const repo = `${address.host}/${address.path}`;
+  // `=` keeps a branch that starts with a dash from being read as an option. `--repo` keeps gh from another remote or its default.
+  const listed = await gh(top, ["pr", "list", `--repo=${repo}`, `--head=${branch}`, "--state=all", "--limit=30", `--json=${LIST}`]);
   if ("report" in listed) return listed.report;
-  const number = pickPullRequest(listed.json as GhCandidate[], address.path.split("/")[0]!);
+  const number = pickPullRequest(listed.json as GhCandidate[], address.path);
   if (number === null) return { state: "none" };
-  const found = await gh(top, ["pr", "view", String(number), `--json=${DETAILS}`]);
+  const found = await gh(top, ["pr", "view", String(number), `--repo=${repo}`, `--json=${DETAILS}`]);
   if ("report" in found) return found.report;
   return { state: "found", pullRequest: toPullRequest(found.json as GhPullRequest) };
 }
@@ -106,13 +118,23 @@ export function ghFailure(code: number, stderr: string): PullRequestReport {
 
 /**
  * The open one, else the latest. A fork often has a branch of the same name, `main` above all:
- * only those that come from the repository this branch is pushed to are its own.
+ * only those whose head is this repository, owner and name, are its own.
  */
-export function pickPullRequest(list: GhCandidate[], owner: string): number | null {
-  const own = list.filter((pr) => pr.headRepositoryOwner?.login?.toLowerCase() === owner.toLowerCase());
+export function pickPullRequest(list: GhCandidate[], repo: string): number | null {
+  const own = list.filter((pr) => sameHead(pr, repo));
   const open = own.filter((pr) => pr.state === "OPEN");
   const numbers = (open.length ? open : own).map((pr) => pr.number).filter(Number.isSafeInteger);
   return numbers.length ? Math.max(...numbers) : null;
+}
+
+function sameHead(pr: GhCandidate, repo: string): boolean {
+  const want = repo.toLowerCase();
+  const named = pr.headRepository?.nameWithOwner?.toLowerCase();
+  if (named) return named === want;
+  const owner = pr.headRepositoryOwner?.login?.toLowerCase();
+  const name = pr.headRepository?.name?.toLowerCase();
+  const [wantOwner, wantName] = want.split("/");
+  return Boolean(owner && name && owner === wantOwner && name === wantName);
 }
 
 export function toPullRequest(pr: GhPullRequest): PullRequest {
@@ -150,13 +172,24 @@ const ORDER: CheckState[] = ["failed", "running", "passed", "skipped"];
 
 /** What needs attention first. A check started again only counts for its last run. */
 export function toChecks(raw: GhCheck[]): PullRequestCheck[] {
-  const latest = new Map<string, GhCheck>();
-  for (const check of raw) {
-    const key = `${check.workflowName ?? ""}\0${check.name ?? check.context ?? ""}`;
-    const other = latest.get(key);
-    if (!other || (time(check.startedAt) ?? 0) >= (time(other.startedAt) ?? 0)) latest.set(key, check);
+  const unique: GhCheck[] = [];
+  const seen = new Map<string, number>();
+  raw.forEach((check, index) => {
+    const url = webUrl(check.detailsUrl ?? check.targetUrl);
+    const key = url ? `url:${url}` : `row:${index}`;
+    const at = seen.get(key);
+    if (at === undefined) {
+      seen.set(key, unique.length);
+      unique.push(check);
+    } else if ((time(check.startedAt) ?? 0) >= (time(unique[at]!.startedAt) ?? 0)) unique[at] = check;
+  });
+  const kept: GhCheck[] = [];
+  for (const check of unique) {
+    const rival = kept.findIndex((other) => sameNamed(other, check) && rerun(other, check));
+    if (rival < 0) kept.push(check);
+    else if ((time(check.startedAt) ?? 0) >= (time(kept[rival]!.startedAt) ?? 0)) kept[rival] = check;
   }
-  return [...latest.values()]
+  return kept
     .map((check): PullRequestCheck => {
       const from = time(check.startedAt);
       const to = time(check.completedAt);
@@ -170,6 +203,18 @@ export function toChecks(raw: GhCheck[]): PullRequestCheck[] {
       };
     })
     .sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state));
+}
+
+const sameNamed = (a: GhCheck, b: GhCheck) => (a.workflowName ?? "") === (b.workflowName ?? "") && (a.name ?? a.context ?? "") === (b.name ?? b.context ?? "");
+
+/** The later one started after the earlier one had finished: a second run, not a second check of the same name. */
+function rerun(a: GhCheck, b: GhCheck): boolean {
+  const aStart = time(a.startedAt);
+  const bStart = time(b.startedAt);
+  const aEnd = time(a.completedAt);
+  const bEnd = time(b.completedAt);
+  if (aStart === null || bStart === null) return false;
+  return (aEnd !== null && bStart >= aEnd) || (bEnd !== null && aStart >= bEnd);
 }
 
 function checkState({ status, conclusion, state }: GhCheck): CheckState {

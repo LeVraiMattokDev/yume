@@ -844,10 +844,10 @@ export async function gitOverview(history: ThreadHistory, worktree: ThreadWorktr
   const { top, branch, head, scope } = history;
   if (!head) return { branch, head, base: null, commits: [] };
   const from = worktree ? await worktreeBase(top, worktree) : await defaultBase(top, branch);
-  const counts = from && (await aheadBehind(top, from.head, head));
+  const counts = from && (await aheadBehind(top, from.head, head, scope));
   // Two histories with nothing in common have no counts worth reading.
   const base = from && counts ? { ...from, ...counts } : null;
-  const commits = base?.ahead ? await readLog(top, BRANCH_COMMITS, [`${base.head}..${head}`, "--"]) : await readLog(top, LATEST_COMMITS, [head, "--", ...scope]);
+  const commits = base?.ahead ? await readLog(top, BRANCH_COMMITS, [`${base.head}..${head}`, "--", ...scope]) : await readLog(top, LATEST_COMMITS, [head, "--", ...scope]);
   return { branch, head, base, commits };
 }
 
@@ -858,10 +858,10 @@ async function worktreeBase(top: string, worktree: ThreadWorktree) {
 }
 
 /** Commits on each side of two branches. Null when they share none. */
-async function aheadBehind(top: string, baseHead: string, head: string): Promise<{ ahead: number; behind: number } | null> {
+async function aheadBehind(top: string, baseHead: string, head: string, scope: string[] = []): Promise<{ ahead: number; behind: number } | null> {
   const shared = await git(top, ["merge-base", baseHead, head], { env: LOCAL_OBJECTS, allowFail: true });
   if (shared.code !== 0) return null;
-  const { stdout } = await git(top, ["rev-list", "--left-right", "--count", `${baseHead}...${head}`, "--"], { env: LOCAL_OBJECTS });
+  const { stdout } = await git(top, ["rev-list", "--left-right", "--count", `${baseHead}...${head}`, "--", ...scope], { env: LOCAL_OBJECTS });
   return parseLeftRight(stdout);
 }
 
@@ -1333,6 +1333,25 @@ export async function gitBranch(repo: string, worktree: ThreadWorktree) {
   return { ...tips, ahead, base: worktree.baseRef, branch: worktree.branch, files };
 }
 
+/** The same comparison for a thread that works in the project folder, against the default branch of the remote. */
+export async function gitRootBranch(project: string, thread: Thread) {
+  const history = await gitHistory(project, thread);
+  const from = history.head ? await defaultBase(history.top, history.branch) : null;
+  if (!from || !history.head) {
+    return { ahead: 0, base: from?.ref ?? "", branch: history.branch ?? "", files: [] as Awaited<ReturnType<typeof changesSince>>, ...(history.head && { head: history.head }), ...(from && { baseHead: from.head }) };
+  }
+  const tips = { head: history.head, baseHead: from.head };
+  const ahead = await countAhead(history.top, tips);
+  const files = ahead ? scopedFiles(await changesSince(history.top, await forkPoint(history.top, tips), tips.head), history.scope) : [];
+  return { ...tips, ahead, base: from.ref, branch: history.branch ?? "", files };
+}
+
+function scopedFiles<T extends { path: string; oldPath?: string }>(files: T[], scope: string[]): T[] {
+  const prefix = scope[0];
+  if (!prefix) return files;
+  return files.filter((file) => file.path.startsWith(prefix) || Boolean(file.oldPath?.startsWith(prefix)));
+}
+
 /** Files changed by the commits of a worktree that its base branch does not have. */
 export const committedFiles = async (repo: string, worktree: ThreadWorktree) => (await gitBranch(repo, worktree)).files;
 
@@ -1341,6 +1360,16 @@ export async function committedDiff(repo: string, worktree: ThreadWorktree, path
   const tips = await reviewedTips(repo, worktree);
   const beforeCommit = await forkPoint(repo, tips);
   const patch = await gitDiffBetween(repo, path, beforeCommit, tips.head, options);
+  return { ...patch, beforeCommit };
+}
+
+/** Patch of a committed file of a thread in the project folder, against the default branch of the remote. */
+export async function committedRootDiff(project: string, thread: Thread, path: string, options?: { oldPath?: string; images?: boolean }) {
+  const history = await gitHistory(project, thread);
+  const from = history.head ? await defaultBase(history.top, history.branch) : null;
+  if (!from || !history.head) throw new GitError("This branch has nothing to compare with.");
+  const beforeCommit = await forkPoint(history.top, { head: history.head, baseHead: from.head });
+  const patch = await gitDiffBetween(history.top, path, beforeCommit, history.head, options);
   return { ...patch, beforeCommit };
 }
 
@@ -1439,8 +1468,16 @@ export async function gitMerge(repo: string, worktree: ThreadWorktree, expected?
   return { base, commits };
 }
 
+/** A folder on this computer, including a Windows drive or a UNC share. Never a host to open. */
+export function localRemote(remote: string): boolean {
+  const path = remote.trim();
+  if (!path || path.startsWith("\\\\") || path.startsWith("//") || /^[a-zA-Z]:/.test(path)) return true;
+  return !/^[a-z+]+:\/\//i.test(path) && (path.startsWith("/") || path.startsWith("./") || path.startsWith("../") || path.startsWith(".\\") || path.startsWith("..\\"));
+}
+
 /** Host and path of a repository, from a remote's URL. Null for a folder, or anything else without a web page. */
 export function repoAddress(remote: string): { host: string; path: string } | null {
+  if (localRemote(remote)) return null;
   let host: string;
   let path: string;
   const scp = /^(?:[^@/]+@)?([^:/]+):(?!\/)(.+)$/.exec(remote);
@@ -1484,20 +1521,34 @@ export async function yumeStar(action: "check" | "star"): Promise<boolean> {
 export function runTool(command: string, args: string[], cwd: string, timeoutMs = 60_000): Promise<GitResult | null> {
   if (!resolveCommand(command)) return Promise.resolve(null);
   return new Promise((done) => {
-    const child = spawnCommand(command, args, { cwd, env: childEnv({ GH_PROMPT_DISABLED: "1", GIT_TERMINAL_PROMPT: "0" }), stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawnCommand(command, args, {
+      cwd,
+      detached: process.platform !== "win32",
+      env: childEnv({ GH_PROMPT_DISABLED: "1", GIT_TERMINAL_PROMPT: "0" }),
+      stdio: ["ignore", "pipe", "pipe"],
+    });
     let stdout = "";
     let stderr = "";
-    const timer = setTimeout(() => child.kill("SIGKILL"), timeoutMs);
+    let settled = false;
+    const finish = (result: GitResult | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      done(result);
+    };
+    const timer = setTimeout(() => {
+      child.removeAllListeners("close");
+      // The tree, not only the direct child: on Windows a `.cmd` shim can leave the real program running.
+      killTree(child.pid, "SIGKILL");
+      const gone = child.exitCode === null && new Promise<void>((resolve) => child.once("exit", () => resolve()));
+      const answer = () => finish({ code: STOPPED, stdout, stderr });
+      if (!gone) return answer();
+      void Promise.race([gone, wait(GONE_MS)]).then(answer, answer);
+    }, timeoutMs);
     child.stdout?.on("data", (d: Buffer) => (stdout += d.toString("utf8")));
     child.stderr?.on("data", (d: Buffer) => (stderr += d.toString("utf8")));
-    child.on("error", () => {
-      clearTimeout(timer);
-      done(null);
-    });
-    child.on("close", (code) => {
-      clearTimeout(timer);
-      done({ code: code ?? 1, stdout, stderr });
-    });
+    child.on("error", () => finish(null));
+    child.on("close", (code) => finish({ code: code ?? 1, stdout, stderr }));
   });
 }
 
