@@ -1346,10 +1346,8 @@ export const es: Messages = {
     deleteNote: "Sus worktrees y sus ramas se van con ellos, igual que los demás repositorios git de esas carpetas. Lo que nunca se fusionó o se subió se pierde.",
   },
   subagents: {
-    title: "Subagentes",
-    state: { running: "En curso", done: "Terminado", failed: "Fallido", archived: "Archivado" },
+    state: { waiting: "En espera", running: "En curso", done: "Terminado", failed: "Fallido", archived: "Archivado" },
     count: (n, running) => `${n === 1 ? "1 subagente" : `${n} subagentes`}${running ? `, ${running} en curso` : ""}`,
-    openParent: "Abrir el hilo padre",
   },
   whatsNew: {
     title: "Novedades",

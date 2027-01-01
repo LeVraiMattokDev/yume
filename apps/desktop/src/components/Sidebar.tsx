@@ -4,8 +4,8 @@ import { useT } from "../i18n/index.ts";
 import type { ThreadGroup } from "../lib/compare.ts";
 import { kbd } from "../lib/kbd.ts";
 import { preferences } from "../lib/preferences.ts";
-import { holdOrder, numberedThread, projectRows, rowsOf, rowState, sidebarGroups, switchTargets, toggleId, withActivity, type ActivityFilter, type SidebarRow, type SwitchTarget } from "../lib/sidebar.ts";
-import { openScreen, startNewThread, useApp } from "../state/store.ts";
+import { agentState, familyState, holdOrder, MAX_LEVEL, numberedThread, projectRows, rowsOf, rowState, sidebarGroups, switchTargets, toggleId, withActivity, type ActivityFilter, type SidebarRow, type SwitchTarget } from "../lib/sidebar.ts";
+import { openScreen, startNewThread, toggleFold, useApp } from "../state/store.ts";
 import { ApprovalCards } from "./ApprovalCards.tsx";
 import { Archived } from "./Archived.tsx";
 import { BakuStrip } from "./baku/BakuStrip.tsx";
@@ -198,6 +198,7 @@ export function Sidebar() {
   const activeProject = useApp((s) => s.activeProjectId);
   const [grouped, setGrouped] = useState(() => preferences.getItem("yume.groupByProject") === "true");
   const [folded, setFolded] = useState<string[]>([]);
+  const foldedThreads = useApp((s) => s.foldedThreads);
   const [filter, setFilter] = useState<ActivityFilter>("all");
   const t = useT();
   const waiting = useMemo(() => new Set(approvals.map((a) => a.threadId)), [approvals]);
@@ -209,15 +210,19 @@ export function Sidebar() {
 
   const lists = useMemo(() => {
     const unfolded = ({ key, threads }: ThreadGroup) => key === activeComparisonId || threads.some((x) => x.id === activeThreadId);
-    const rows = (list: ThreadGroup[]) => rowsOf(withActivity(list, filter, waiting, unreadIds), comparisons, unfolded);
+    const shut = new Set(foldedThreads);
+    // A filter shows what it found, without changing what the user folded.
+    const rows = (list: ThreadGroup[]) => rowsOf(withActivity(list, filter, waiting, unreadIds), comparisons, unfolded, filter === "all" ? shut : undefined);
     const recent = rows(groups.recent);
     const extra = filter === "all" ? projects.filter((p) => !p.scratch).map((p) => p.id) : [];
     return {
       pinned: rows(groups.pinned),
       recent: grouped ? projectRows(recent, new Set(folded), extra) : recent,
-      archived: rowsOf(groups.archived, comparisons, unfolded),
+      archived: rowsOf(groups.archived, comparisons, unfolded, shut),
     };
-  }, [groups, comparisons, activeThreadId, activeComparisonId, filter, waiting, unreadIds, grouped, folded, projects]);
+  }, [groups, comparisons, activeThreadId, activeComparisonId, filter, waiting, unreadIds, grouped, folded, foldedThreads, projects]);
+  const archivedCount = useMemo(() => groups.archived.reduce((n, g) => n + (g.comparison ? 1 : g.threads.length), 0), [groups]);
+  const onFold = filter === "all" ? toggleFold : undefined;
   useLayoutEffect(() => {
     targets = switchTargets([...lists.pinned, ...lists.recent]);
   }, [lists]);
@@ -225,10 +230,10 @@ export function Sidebar() {
   const pinnedIds = useMemo(() => new Set(groups.pinned.map((g) => g.key)), [groups]);
   const draw = useCallback(
     (row: SidebarRow, archived = false) => (
-      <Row row={row} current={current} waiting={waiting} unread={unreadIds} pinned={pinnedIds}
+      <Row row={row} foldable={archived || filter === "all"} current={current} waiting={waiting} unread={unreadIds} pinned={pinnedIds}
         number={archived || ("nested" in row && row.nested) ? undefined : numbers?.get(row.key)} />
     ),
-    [current, waiting, unreadIds, pinnedIds, numbers],
+    [current, waiting, unreadIds, pinnedIds, numbers, filter],
   );
 
   return (
@@ -288,12 +293,12 @@ export function Sidebar() {
                   <IconPin width={13} height={13} />
                   {t.sidebar.pinned}
                 </h2>
-                <RowList rows={lists.pinned} current={current} label={t.sidebar.pinned} className="transition-[height] duration-[260ms] ease-drift">
+                <RowList rows={lists.pinned} current={current} label={t.sidebar.pinned} onFold={onFold} className="transition-[height] duration-[260ms] ease-drift">
                   {draw}
                 </RowList>
               </section>
             )}
-            <RowList key={String(grouped)} rows={lists.recent} current={lists.pinned.some((row) => row.key === current) ? undefined : current} label={t.sidebar.nav}>
+            <RowList key={String(grouped)} rows={lists.recent} current={lists.pinned.some((row) => row.key === current) ? undefined : current} label={t.sidebar.nav} onFold={onFold}>
               {(row) => "projectId" in row ? (
                 <ProjectRow row={row} onFold={() => setFolded((ids) => toggleId(ids, row.projectId))} />
               ) : grouped ? (
@@ -318,7 +323,7 @@ export function Sidebar() {
             ))}
           </div>
         </div>
-        <Archived rows={lists.archived} current={current}>
+        <Archived rows={lists.archived} count={archivedCount} current={current}>
           {(row) => draw(row, true)}
         </Archived>
       </nav>
@@ -356,9 +361,30 @@ function FooterButton({ label, count, onClick, children }: { label: string; coun
   );
 }
 
+/** How far each level of sub-agents stands from the one above. */
+const INDENT = 22;
+/** Where a guide line comes down: under the middle of the icon of the row above. */
+const GUIDE = 15;
+
+/** Lines from a thread down to its sub-agents, with a turn into each of them. */
+function Guides({ guides }: { guides: boolean[] }) {
+  const own = guides.length - 1;
+  return guides.map((goesOn, i) => {
+    const left = i * INDENT + GUIDE;
+    return (
+      <span key={i} aria-hidden className="pointer-events-none">
+        {goesOn && <span className="absolute -top-px bottom-0 w-px bg-white/25" style={{ left }} />}
+        {i === own && (goesOn
+          ? <span className="absolute top-1/2 h-px w-1.5 bg-white/25" style={{ left: left + 1 }} />
+          : <span className="absolute -top-px h-[calc(50%+2px)] w-[7px] rounded-bl-[6px] border-b border-l border-white/25" style={{ left }} />)}
+      </span>
+    );
+  });
+}
+
 /** One line of the sidebar: a comparison, or a thread under whatever holds it. */
-const Row = memo(function Row({ row, current, waiting, unread, pinned, number }: {
-  row: SidebarRow; current?: string; waiting: Set<string>; unread: Set<string>; pinned: Set<string>; number?: number;
+const Row = memo(function Row({ row, foldable, current, waiting, unread, pinned, number }: {
+  row: SidebarRow; foldable: boolean; current?: string; waiting: Set<string>; unread: Set<string>; pinned: Set<string>; number?: number;
 }) {
   if ("comparison" in row) {
     const state = rowState(row.threads, waiting, unread);
@@ -369,14 +395,19 @@ const Row = memo(function Row({ row, current, waiting, unread, pinned, number }:
   return (
     // Under a comparison, the lines of the rows touch across the gaps between them.
     <div className={cx("h-full", nested && "relative ml-[15px] pl-2 before:absolute before:inset-y-0 before:-bottom-px before:left-0 before:w-px before:bg-white/20")}>
-      <div className="h-full" style={{ paddingLeft: Math.min(depth, 3) * 12 }}>
+      <div className="relative h-full" style={{ paddingLeft: Math.min(depth, MAX_LEVEL) * INDENT }}>
+        <Guides guides={row.guides} />
         <ThreadRow
           thread={thread}
           number={number}
           active={row.key === current}
-          child={depth > 0}
+          agent={depth > 0 ? agentState(thread, waiting.has(thread.id)) : undefined}
           subagents={row.children}
           working={row.working}
+          folded={row.folded}
+          foldable={foldable}
+          family={familyState(row.inside, waiting)}
+          holds={row.inside.some((x) => x.id === current)}
           state={rowState([thread], waiting, unread)}
           pinned={pinned.has(thread.id)}
           place={row.place}

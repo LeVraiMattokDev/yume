@@ -1,6 +1,6 @@
 import { groupThreads } from "@yume/desktop/src/lib/compare.ts";
 import { searchTerms, searchText } from "@yume/desktop/src/lib/palette.ts";
-import { treeOf, withActivity, type ActivityFilter } from "@yume/desktop/src/lib/sidebar.ts";
+import { foldTree, treeOf, withActivity, type ActivityFilter, type Branch } from "@yume/desktop/src/lib/sidebar.ts";
 import type { Comparison, MessageHit, Thread } from "@yume/protocol";
 import type { Messages } from "../i18n/index.ts";
 
@@ -43,6 +43,8 @@ export interface ThreadLine {
   thread: Thread;
   /** Started by the thread above. */
   nested: boolean;
+  /** How far under the thread that started it. */
+  depth: number;
   pinned?: boolean;
   unread?: boolean;
   hit?: MessageHit;
@@ -107,7 +109,7 @@ export function sectionsOf(threads: Thread[], query: string, now: number, option
     const family = treeOf(group.threads).map(({ thread, depth }) => {
       const place = rank.get(thread.id);
       if (place !== undefined) firstPin = Math.min(firstPin, place);
-      return { thread, nested: depth > 0, pinned: place !== undefined, unread: unread.has(thread.id) };
+      return { thread, nested: depth > 0, depth, pinned: place !== undefined, unread: unread.has(thread.id) };
     });
     const match = select(family, group.comparison?.title);
     if (!match) continue;
@@ -126,7 +128,7 @@ export function sectionsOf(threads: Thread[], query: string, now: number, option
     for (const line of family) lines.push(line);
   }
   const archived = filter !== "all" ? [] : threads.filter((t) => !t.bakuId && t.archivedAt !== null)
-    .sort((a, b) => b.archivedAt! - a.archivedAt!).map((thread) => ({ thread, nested: false })).filter((line) => select([line]));
+    .sort((a, b) => b.archivedAt! - a.archivedAt!).map((thread) => ({ thread, nested: false, depth: 0 })).filter((line) => select([line]));
   return [
     { key: "pinned" as const, lines: pinned.flat() },
     { key: "bakus" as const, lines: bots },
@@ -138,10 +140,13 @@ export function sectionsOf(threads: Thread[], query: string, now: number, option
   ].filter((s) => s.lines.length);
 }
 
-/** Filtering reveals matches without changing which sections the user closed. */
-export function listSections(found: ThreadSection[], closed: ReadonlySet<string>, filtered: boolean) {
+/** A line of the list, with what its guide lines and its fold button show. */
+export type FoldedLine = ThreadLine & Branch;
+
+/** Filtering reveals matches without changing which sections and threads the user closed. */
+export function listSections(found: ThreadSection[], closed: ReadonlySet<string>, filtered: boolean, folded: ReadonlySet<string> = NONE) {
   return found.map(({ lines, ...section }) => {
     const expanded = filtered || !closed.has(section.key);
-    return { ...section, expanded, count: lines.length, data: expanded ? lines : [] };
+    return { ...section, expanded, count: lines.length, data: expanded ? foldTree(lines, filtered ? NONE : folded) : [] };
   });
 }

@@ -1036,6 +1036,48 @@ describe("Threads that finish out of sight", () => {
     expect(next.store.getState()).toMatchObject({ pinnedThreads: ["only-b"], unread: ["only-b"] });
   });
 
+  it("remembers which threads are folded, each computer on its own, and across a restart", async () => {
+    const sub = (id: string, parentThreadId: string) => ({ ...thread(id), parentThreadId });
+    daemon.answers["threads.list"] = () => [thread("open"), thread("root"), sub("child", "root"), sub("deep", "child"), thread("other"), sub("leaf", "other")];
+    const { store, connect, data } = await startFresh();
+    await connect();
+    expect(store.getState().foldedThreads).toEqual([]);
+    store.toggleFold("root");
+    store.toggleFold("other");
+    store.toggleFold("other");
+    store.toggleFold("other", true);
+    store.toggleFold("other", true);
+    expect(store.getState().foldedThreads).toEqual(["other", "root"]);
+    await switchComputer(store, { ...home, token: "other-token" });
+    expect(store.getState().foldedThreads).toEqual([]);
+    daemon.open = null;
+    const next = await startFresh(Object.fromEntries([...data].map(([key, value]) => [key, JSON.parse(value)])));
+    await next.connect();
+    expect(next.store.getState().foldedThreads).toEqual(["other", "root"]);
+  });
+
+  it("unfolds the way to a sub-agent opened from elsewhere, and nothing else", async () => {
+    const sub = (id: string, parentThreadId: string) => ({ ...thread(id), parentThreadId });
+    daemon.answers["threads.list"] = () => [thread("open"), thread("root"), sub("child", "root"), sub("deep", "child"), thread("other"), sub("leaf", "other")];
+    const { store, connect } = await startFresh();
+    await connect();
+    for (const id of ["root", "child", "other"]) store.toggleFold(id);
+    await store.selectThread("root");
+    expect(store.getState().foldedThreads).toEqual(["other", "child", "root"]);
+    await store.selectThread("deep");
+    expect(store.getState().foldedThreads).toEqual(["other"]);
+  });
+
+  it("forgets the fold of a deleted thread", async () => {
+    daemon.answers["threads.list"] = () => [thread("open"), thread("root"), thread("other")];
+    const { store, connect } = await startFresh();
+    await connect();
+    store.toggleFold("root");
+    daemon.emit!({ type: "thread.deleted", threadId: "root", projectId: "prj_1" });
+    store.toggleFold("other");
+    expect(store.getState().foldedThreads).toEqual(["other"]);
+  });
+
   it("keeps old pins and unread replies with an offline startup address", async () => {
     const { store } = await startFresh({ "yume.pinned": ["same", 42], "yume.unread": ["same", null] });
     await vi.waitFor(() => expect(daemon.open).not.toBeNull());

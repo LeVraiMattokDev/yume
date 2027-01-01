@@ -1346,10 +1346,8 @@ export const fr: Messages = {
     deleteNote: "Leurs worktrees et leurs branches partent avec eux, tout comme les autres dépôts git que contiennent ces dossiers. Ce qui n'a jamais été fusionné ou poussé est perdu.",
   },
   subagents: {
-    title: "Sous-agents",
-    state: { running: "En cours", done: "Terminé", failed: "Échec", archived: "Archivé" },
+    state: { waiting: "En attente", running: "En cours", done: "Terminé", failed: "Échec", archived: "Archivé" },
     count: (n, running) => `${n === 1 ? "1 sous-agent" : `${n} sous-agents`}${running ? `, ${running} en cours` : ""}`,
-    openParent: "Ouvrir le fil parent",
   },
   whatsNew: {
     title: "Nouveautés",

@@ -250,6 +250,20 @@ describe("the list of threads", () => {
     expect(sectionsOf(list, "   ", NOW, { hits }).flatMap((s) => s.lines).some((l) => l.hit)).toBe(false);
   });
 
+  it("folds the sub-agents of a thread into its row, and shows them again in a search", () => {
+    const agents = Array.from({ length: 9 }, (_, i) => thread(`agent-${i}`, { parentThreadId: "parent", createdAt: NOW + i, status: i === 2 ? "running" : "idle" }));
+    const rows = [thread("parent"), ...agents, thread("deep", { parentThreadId: "agent-0", status: "error" }), thread("other")];
+    const found = sectionsOf(rows, "", NOW);
+    const lines = (folded: string[], filtered = false) => listSections(found, new Set(), filtered, new Set(folded))[0]!.data;
+    const ids = (folded: string[], filtered = false) => lines(folded, filtered).map((l) => l.thread.id);
+    expect(ids([])).toEqual(["parent", "agent-0", "deep", ...agents.slice(1).map((t) => t.id), "other"]);
+    expect(lines([])[2]).toMatchObject({ depth: 2, guides: [true, false] });
+    expect(ids(["agent-0"])).not.toContain("deep");
+    expect(ids(["parent"])).toEqual(["parent", "other"]);
+    expect(lines(["parent"])[0]).toMatchObject({ children: 10, working: 1, folded: true });
+    expect(ids(["parent"], true)).toEqual(ids([]));
+  });
+
   it("temporarily reveals collapsed projects and the archive when filtering", () => {
     const rows = [thread("one"), thread("two", { projectId: "q" }), thread("gone", { archivedAt: NOW })];
     const found = sectionsOf(rows, "", NOW, { groupByProject: true });

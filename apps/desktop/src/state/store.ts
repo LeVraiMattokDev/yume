@@ -10,7 +10,7 @@ import { APP_VERSION, compareVersions, markReleasesSeen, panelInFront, releasesT
 import { isTheme, type Theme } from "../lib/themes.ts";
 import { isLoopback } from "../lib/browser-url.ts";
 import type { Contender } from "../lib/compare.ts";
-import { finishedSince, prunePins, toggleId } from "../lib/sidebar.ts";
+import { ancestorsOf, finishedSince, prunePins, toggleId } from "../lib/sidebar.ts";
 import { inBatches } from "../lib/batches.ts";
 import {
   applyMessageEvent,
@@ -161,6 +161,8 @@ export interface AppState {
   search: string;
   /** Pinned threads, newest pin first (remembered on this computer). */
   pinnedThreads: string[];
+  /** Threads whose sub-agents are folded away in the sidebar. */
+  foldedThreads: string[];
   /** Threads that finished out of sight, until they are opened (remembered on this computer). */
   unread: string[];
   /** The archive is open at the bottom of the sidebar. */
@@ -279,6 +281,7 @@ const initial: AppState = {
   mcpTools: {},
   search: "",
   pinnedThreads: [],
+  foldedThreads: [],
   unread: [],
   showArchived: false,
   justArchived: null,
@@ -726,6 +729,7 @@ function adopt(next: DaemonClient, target: ConnectionTarget, remember: boolean, 
     computerId,
     errands: readErrands(computerId),
     pinnedThreads: computerId ? readIds(`yume.pinned.${computerId}`) : [],
+    foldedThreads: computerId ? readIds(`yume.folded.${computerId}`) : [],
     unread: computerId ? readIds(`yume.unread.${computerId}`) : [],
     stash: null,
     target,
@@ -1123,6 +1127,7 @@ export async function selectThread(threadId: string) {
   const listed = thread && !thread.bakuId;
   set({ reviewThreadId: null, activeThreadId: threadId, activeComparisonId: null, den: false, phoneList: false, ...(listed ? { activeProjectId: thread.projectId } : {}) });
   markRead([threadId]);
+  unfoldTo(threadId);
   await loadThread(threadId);
 }
 
@@ -1238,6 +1243,24 @@ export function togglePin(threadId: string, on?: boolean) {
   const pinnedThreads = prunePins(toggleId(state.pinnedThreads, threadId, on), state.threads.map((t) => t.id).concat(threadId));
   if (state.computerId) preferences.setItem(`yume.pinned.${state.computerId}`, JSON.stringify(pinnedThreads));
   set({ pinnedThreads });
+}
+
+function setFolded(threadIds: string[]) {
+  const foldedThreads = prunePins(threadIds, state.threads.map((t) => t.id));
+  if (state.computerId) preferences.setItem(`yume.folded.${state.computerId}`, JSON.stringify(foldedThreads));
+  set({ foldedThreads });
+}
+
+/** Folds the sub-agents of a thread away in the sidebar, or shows them again; remembered on this computer. */
+export function toggleFold(threadId: string, on?: boolean) {
+  setFolded(toggleId(state.foldedThreads, threadId, on));
+}
+
+/** A sub-agent opened from the search or a notification shows in the sidebar too. */
+function unfoldTo(threadId: string) {
+  if (!state.foldedThreads.length) return;
+  const above = new Set(ancestorsOf(state.threads, threadId));
+  if (state.foldedThreads.some((id) => above.has(id))) setFolded(state.foldedThreads.filter((id) => !above.has(id)));
 }
 
 export async function createProject(name: string, path: string) {

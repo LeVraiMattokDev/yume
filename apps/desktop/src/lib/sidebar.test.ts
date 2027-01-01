@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Comparison, Thread } from "@yume/protocol";
-import { familyOf, finishedSince, holdOrder, numberedThread, projectRows, prunePins, rowsOf, rowState, sidebarGroups, switchTargets, toggleId, withActivity } from "./sidebar.ts";
+import { agentState, ancestorsOf, familyOf, familyState, finishedSince, foldTree, holdOrder, numberedThread, projectRows, prunePins, rowAt, rowsOf, rowState, rowTops, sidebarGroups, standIn, switchTargets, toggleId, treeKey, withActivity } from "./sidebar.ts";
 
 const thread = (id: string, more: Partial<Thread> = {}) => ({ id, projectId: "p", status: "idle", archivedAt: null, parentThreadId: null, createdAt: 0, ...more }) as Thread;
 const comparison = (id: string, ...threadIds: string[]) => ({ id, threadIds }) as Comparison;
@@ -88,6 +88,164 @@ describe("rowsOf", () => {
       { id: "cmp", comparison: true },
       { id: "alone", comparison: false },
     ]);
+  });
+});
+
+describe("foldTree", () => {
+  const sub = (id: string, parentThreadId: string, more: Partial<Thread> = {}) => thread(id, { parentThreadId, ...more });
+  // root > a > (a1, a2), b, c > c1, then a thread of its own.
+  const rows = [
+    { thread: thread("root"), depth: 0 },
+    { thread: sub("a", "root"), depth: 1 },
+    { thread: sub("a1", "a", { status: "running" }), depth: 2 },
+    { thread: sub("a2", "a", { status: "compacting" }), depth: 2 },
+    { thread: sub("b", "root", { status: "running" }), depth: 1 },
+    { thread: sub("c", "root"), depth: 1 },
+    { thread: sub("c1", "c"), depth: 2 },
+    { thread: thread("other"), depth: 0 },
+  ];
+  const shown = (folded: string[]) => foldTree(rows, new Set(folded));
+  const ids = (list: { thread: Thread }[]) => list.map((row) => row.thread.id);
+
+  it("counts every sub-agent under a thread, at any depth, and the ones at work", () => {
+    expect(shown([]).map((r) => [r.thread.id, r.children, r.working])).toEqual([
+      ["root", 6, 3], ["a", 2, 2], ["a1", 0, 0], ["a2", 0, 0], ["b", 0, 0], ["c", 1, 0], ["c1", 0, 0], ["other", 0, 0],
+    ]);
+  });
+
+  it("hides the sub-agents of a folded thread, and keeps them at hand for its summary", () => {
+    const list = shown(["a"]);
+    expect(ids(list)).toEqual(["root", "a", "b", "c", "c1", "other"]);
+    expect(list[1]).toMatchObject({ folded: true, children: 2, working: 2 });
+    expect(keysOf(list[1]!.inside)).toEqual(["a1", "a2"]);
+    expect(list[0]).toMatchObject({ folded: false, inside: [] });
+  });
+
+  it("folds a whole family, and brings a folded branch back as it was", () => {
+    expect(ids(shown(["root", "a"]))).toEqual(["root", "other"]);
+    expect(keysOf(shown(["root", "a"])[0]!.inside)).toEqual(["a", "a1", "a2", "b", "c", "c1"]);
+    expect(ids(shown(["a"]))).not.toContain("a1");
+  });
+
+  it("does not fold a thread that has nothing under it", () => {
+    expect(shown(["other"]).at(-1)).toMatchObject({ folded: false });
+  });
+
+  it("carries a guide line down to the last sub-agent of each level", () => {
+    const guides = (folded: string[]) => Object.fromEntries(shown(folded).map((r) => [r.thread.id, r.guides]));
+    expect(guides([])).toEqual({ root: [], a: [true], a1: [true, true], a2: [true, false], b: [true], c: [false], c1: [false, false], other: [] });
+    expect(guides(["a"]).a).toEqual([true]);
+  });
+
+  it("stops indenting after the third level", () => {
+    const chain = Array.from({ length: 5 }, (_, depth) => ({ thread: thread(String(depth)), depth }));
+    expect(foldTree(chain, new Set()).map((r) => r.guides)).toEqual([[], [false], [false, false], [false, false, true], [false, false, false]]);
+  });
+});
+
+describe("rowsOf with folded sub-agents", () => {
+  const agents = Array.from({ length: 12 }, (_, i) => thread(`agent-${i}`, { parentThreadId: "root", createdAt: i, status: i === 4 ? "running" : "idle" }));
+  const { recent } = sidebarGroups([thread("root"), ...agents, thread("other")], [], []);
+
+  it("shows a dozen sub-agents in the order they were started, or a single row", () => {
+    expect(keys(rowsOf(recent, [], () => false))).toEqual(["root", ...agents.map((t) => t.id), "other"]);
+    const rows = rowsOf(recent, [], () => false, new Set(["root"]));
+    expect(keys(rows)).toEqual(["root", "other"]);
+    expect(rows[0]).toMatchObject({ children: 12, working: 1, folded: true });
+  });
+
+  it("leaves the folded ones out of the keyboard shortcuts", () => {
+    expect(switchTargets(rowsOf(recent, [], () => false, new Set(["root"]))).map((x) => x.id)).toEqual(["root", "other"]);
+  });
+});
+
+describe("agentState", () => {
+  it("tells what a sub-agent is up to, a question first", () => {
+    expect(agentState(thread("a", { status: "running" }), true)).toBe("waiting");
+    expect(agentState(thread("a", { status: "running" }), false)).toBe("running");
+    expect(agentState(thread("a", { status: "compacting" }), false)).toBe("running");
+    expect(agentState(thread("a", { status: "error" }), false)).toBe("failed");
+    expect(agentState(thread("a"), false)).toBe("done");
+    expect(agentState(thread("a", { archivedAt: 1 }), false)).toBe("archived");
+  });
+});
+
+describe("familyState", () => {
+  it("sums up folded sub-agents by the most pressing one", () => {
+    const failed = thread("failed", { status: "error" });
+    const running = thread("running", { status: "running" });
+    expect(familyState([thread("done"), failed, running], new Set(["done"]))).toBe("waiting");
+    expect(familyState([thread("done"), failed, running], new Set())).toBe("running");
+    expect(familyState([thread("done"), failed], new Set())).toBe("failed");
+    expect(familyState([thread("done")], new Set())).toBe("done");
+  });
+});
+
+describe("treeKey", () => {
+  const row = (key: string, depth: number, children = 0, folded = false) => ({ key, depth, children, folded });
+  const rows = [row("root", 0, 3), row("a", 1, 1), row("a1", 2), row("b", 1), row("shut", 0, 2, true), { key: "comparison" }];
+
+  it("goes from row to row, and stops at both ends", () => {
+    expect(treeKey(rows, "root", "ArrowDown")).toEqual({ focus: "a" });
+    expect(treeKey(rows, "a", "ArrowUp")).toEqual({ focus: "root" });
+    expect(treeKey(rows, "root", "ArrowUp")).toBeNull();
+    expect(treeKey(rows, "comparison", "ArrowDown")).toBeNull();
+    expect(treeKey(rows, "b", "Home")).toEqual({ focus: "root" });
+    expect(treeKey(rows, "a", "End")).toEqual({ focus: "comparison" });
+  });
+
+  it("unfolds, then goes in with the right arrow", () => {
+    expect(treeKey(rows, "shut", "ArrowRight")).toEqual({ fold: "shut", on: false });
+    expect(treeKey(rows, "root", "ArrowRight")).toEqual({ focus: "a" });
+    expect(treeKey(rows, "b", "ArrowRight")).toBeNull();
+  });
+
+  it("folds, or goes back to the parent with the left arrow", () => {
+    expect(treeKey(rows, "root", "ArrowLeft")).toEqual({ fold: "root", on: true });
+    expect(treeKey(rows, "a1", "ArrowLeft")).toEqual({ focus: "a" });
+    expect(treeKey(rows, "b", "ArrowLeft")).toEqual({ focus: "root" });
+    expect(treeKey(rows, "shut", "ArrowLeft")).toBeNull();
+    expect(treeKey(rows, "comparison", "ArrowLeft")).toBeNull();
+  });
+
+  it("leaves the other keys and unknown rows alone", () => {
+    expect(treeKey(rows, "root", "Enter")).toBeNull();
+    expect(treeKey(rows, "gone", "ArrowDown")).toBeNull();
+  });
+});
+
+describe("the place of a folded sub-agent", () => {
+  const threads = [thread("root"), thread("a", { parentThreadId: "root" }), thread("a1", { parentThreadId: "a" }), thread("x", { parentThreadId: "y" }), thread("y", { parentThreadId: "x" })];
+
+  it("finds the threads above one, the closest first, even in a cycle", () => {
+    expect(ancestorsOf(threads, "a1")).toEqual(["a", "root"]);
+    expect(ancestorsOf(threads, "root")).toEqual([]);
+    expect(ancestorsOf(threads, "gone")).toEqual([]);
+    expect(ancestorsOf(threads, "x")).toEqual(["y"]);
+  });
+
+  it("is the closest thread still on screen", () => {
+    const on = (...ids: string[]) => ids.map((id) => ({ id }));
+    expect(standIn(on("root", "a", "a1"), threads, "a1")).toBe("a1");
+    expect(standIn(on("root", "a"), threads, "a1")).toBe("a");
+    expect(standIn(on("root"), threads, "a1")).toBe("root");
+    expect(standIn(on("other"), threads, "a1")).toBe("a1");
+    expect(standIn(on("root"), threads, null)).toBeNull();
+  });
+});
+
+describe("the height of rows", () => {
+  const rows = [{ key: "root", depth: 0 }, { key: "a", depth: 1 }, { key: "b", depth: 2 }, { key: "comparison" }];
+  const tops = rowTops(rows, { row: 33, under: 42 });
+
+  it("gives sub-agents a second line", () => {
+    expect(tops).toEqual([0, 33, 75, 117, 150]);
+    expect(rowTops([], { row: 33, under: 42 })).toEqual([0]);
+  });
+
+  it("finds the row at a height, within the list", () => {
+    expect([-20, 0, 32, 33, 74, 75, 149, 150, 900].map((y) => rowAt(tops, y))).toEqual([0, 0, 0, 1, 1, 2, 3, 3, 3]);
+    expect(rowAt([0], 10)).toBe(0);
   });
 });
 

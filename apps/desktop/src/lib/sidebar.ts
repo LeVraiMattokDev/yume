@@ -33,6 +33,22 @@ export function rowState(threads: readonly Thread[], waiting: ReadonlySet<string
   return threads.some((t) => unread.has(t.id)) ? "unread" : null;
 }
 
+export type AgentState = "waiting" | "running" | "failed" | "done" | "archived";
+
+/** What a sub-agent is up to. `waiting`: it asked something and stands still until it is answered. */
+export function agentState(thread: Thread, waiting: boolean): AgentState {
+  if (waiting) return "waiting";
+  if (isAtWork(thread)) return "running";
+  if (thread.status === "error") return "failed";
+  return thread.archivedAt ? "archived" : "done";
+}
+
+/** The most pressing thing among folded sub-agents, for the row that stands for them. */
+export function familyState(threads: readonly Thread[], waiting: ReadonlySet<string>): AgentState {
+  const states = new Set(threads.map((t) => agentState(t, waiting.has(t.id))));
+  return (["waiting", "running", "failed"] as const).find((state) => states.has(state)) ?? "done";
+}
+
 function childrenOf(threads: Thread[]) {
   const children = new Map<string, Thread[]>();
   for (const thread of threads) {
@@ -46,7 +62,7 @@ function childrenOf(threads: Thread[]) {
 
 /** Walk each family once, even when an imported parent link points back to its own branch. */
 function walkFamilies(roots: Thread[], children: Map<string, Thread[]>) {
-  const rows: { thread: Thread; depth: number; children: Thread[] }[] = [];
+  const rows: { thread: Thread; depth: number }[] = [];
   const visited = new Set<string>();
   const stack = roots.map((thread) => ({ thread, depth: 0 })).reverse();
   while (stack.length) {
@@ -54,7 +70,7 @@ function walkFamilies(roots: Thread[], children: Map<string, Thread[]>) {
     if (visited.has(thread.id)) continue;
     visited.add(thread.id);
     const next = children.get(thread.id) ?? [];
-    rows.push({ thread, depth, children: next });
+    rows.push({ thread, depth });
     for (let i = next.length - 1; i >= 0; i--) stack.push({ thread: next[i]!, depth: depth + 1 });
   }
   return rows;
@@ -63,6 +79,71 @@ function walkFamilies(roots: Thread[], children: Map<string, Thread[]>) {
 /** A thread and the ones it started, at any depth, among `threads`. */
 export function familyOf(threads: Thread[], root: Thread): Thread[] {
   return walkFamilies([root], childrenOf(threads)).map((row) => row.thread);
+}
+
+/** The threads above a sub-agent, the closest first. */
+export function ancestorsOf(threads: readonly Thread[], id: string): string[] {
+  const byId = new Map(threads.map((t) => [t.id, t]));
+  const above: string[] = [];
+  const seen = new Set([id]);
+  for (let at = byId.get(id)?.parentThreadId; at && byId.has(at) && !seen.has(at); at = byId.get(at)!.parentThreadId) {
+    seen.add(at);
+    above.push(at);
+  }
+  return above;
+}
+
+/** The row that stands for a thread: its own, or the closest one above while it is folded away. */
+export function standIn(rows: readonly { id: string }[], threads: readonly Thread[], id: string | null): string | null {
+  if (!id || rows.some((row) => row.id === id)) return id;
+  return ancestorsOf(threads, id).find((above) => rows.some((row) => row.id === above)) ?? id;
+}
+
+/** Levels drawn one under the other. Deeper sub-agents line up with the last one. */
+export const MAX_LEVEL = 3;
+
+export interface Branch {
+  /** Every sub-agent under it, at any depth, and how many of them work. */
+  children: number;
+  working: number;
+  folded: boolean;
+  /** The sub-agents folded away with it. */
+  inside: Thread[];
+  /** For each level it is under, whether the guide line goes on below. */
+  guides: boolean[];
+}
+
+/** Families as they are on screen: what is under a folded thread is left out. `rows`: each thread followed by the ones it started. */
+export function foldTree<T extends { thread: Thread; depth: number }>(rows: readonly T[], folded: ReadonlySet<string>): (T & Branch)[] {
+  const end = new Array<number>(rows.length).fill(rows.length);
+  const worked = [0];
+  const open: number[] = [];
+  rows.forEach((row, i) => {
+    while (open.length && rows[open.at(-1)!]!.depth >= row.depth) end[open.pop()!] = i;
+    open.push(i);
+    worked.push(worked[i]! + Number(isAtWork(row.thread)));
+  });
+
+  const shown: (T & Branch)[] = [];
+  for (let i = 0; i < rows.length; ) {
+    const row = rows[i]!;
+    const children = end[i]! - i - 1;
+    const closed = children > 0 && folded.has(row.thread.id);
+    const inside = closed ? rows.slice(i + 1, end[i]).map((x) => x.thread) : [];
+    shown.push({ ...row, children, working: worked[end[i]!]! - worked[i + 1]!, folded: closed, inside, guides: [] });
+    i = closed ? end[i]! : i + 1;
+  }
+
+  // From the last row up: a line goes on when a row of its level comes before the end of the branch.
+  const below = new Array<boolean>(MAX_LEVEL + 1).fill(false);
+  for (let i = shown.length - 1; i >= 0; i--) {
+    const row = shown[i]!;
+    const level = Math.min(row.depth, MAX_LEVEL);
+    row.guides = below.slice(1, level + 1);
+    below.fill(false, level + 1);
+    below[level] = true;
+  }
+  return shown;
 }
 
 export interface SidebarGroups {
@@ -111,14 +192,11 @@ export function holdOrder<T extends { key: string }>(groups: T[], held: readonly
   return kept;
 }
 
-export interface ThreadRowData {
+export interface ThreadRowData extends Branch {
   key: string;
   thread: Thread;
   /** How far under the thread that started it. */
   depth: number;
-  /** Sub-threads right under it, and how many of them work. */
-  children: number;
-  working: number;
   /** In a comparison: which contender it is. */
   place?: number;
   /** Away from its comparison: the title tells which one it belongs to. */
@@ -176,18 +254,17 @@ export function projectRows(rows: SidebarRow[], folded: ReadonlySet<string>, als
   });
 }
 
-/** Lines of a list: sub-threads under their parent, contenders under their comparison while it is unfolded. */
-export function rowsOf(groups: ThreadGroup[], comparisons: Comparison[], unfolded: (group: ThreadGroup) => boolean): SidebarRow[] {
+const NONE: ReadonlySet<string> = new Set();
+
+/** Lines of a list: sub-threads under their parent unless it is folded, contenders under their comparison while it is unfolded. */
+export function rowsOf(groups: ThreadGroup[], comparisons: Comparison[], unfolded: (group: ThreadGroup) => boolean, folded = NONE): SidebarRow[] {
   const placeOf = new Map(comparisons.flatMap((c) => c.threadIds.map((id, place) => [id, place] as const)));
   return groups.flatMap((group): SidebarRow[] => {
     const { key, comparison, threads } = group;
-    const rows = treeOf(threads).map(({ thread, depth, children }) => ({
-      key: thread.id,
-      thread,
-      depth,
-      children: children.length,
-      working: children.filter((c) => c.status === "running").length,
-      place: placeOf.get(thread.id),
+    const rows = foldTree(treeOf(threads), folded).map((row) => ({
+      ...row,
+      key: row.thread.id,
+      place: placeOf.get(row.thread.id),
       apart: !comparison,
       nested: Boolean(comparison),
     }));
@@ -198,14 +275,75 @@ export function rowsOf(groups: ThreadGroup[], comparisons: Comparison[], unfolde
 }
 
 /** Sub-threads in the order they were started, so that a tree stays still while its agents work. */
-export function treeOf(list: Thread[]): { thread: Thread; depth: number; children: Thread[] }[] {
-  if (list.length === 1) return [{ thread: list[0]!, depth: 0, children: [] }];
+export function treeOf(list: Thread[]): { thread: Thread; depth: number }[] {
+  if (list.length === 1) return [{ thread: list[0]!, depth: 0 }];
   const ids = new Set(list.map((t) => t.id));
   const children = childrenOf(list);
   for (const siblings of children.values()) siblings.sort((a, b) => a.createdAt - b.createdAt);
   const roots = list.filter((t) => !t.parentThreadId || !ids.has(t.parentThreadId));
   // A cycle has no root. Keep its rows accessible after the intact families.
   return walkFamilies([...roots, ...list], children);
+}
+
+/** What the list knows of a row to draw it and to move around it. */
+export interface TreeRow {
+  key: string;
+  depth?: number;
+  children?: number;
+  folded?: boolean;
+}
+
+export type TreeStep = { focus: string } | { fold: string; on: boolean };
+
+/** What an arrow does on a row of the list, as in any tree: up and down go through the rows, left and right fold them or change level. */
+export function treeKey(rows: readonly TreeRow[], key: string, pressed: string): TreeStep | null {
+  const at = rows.findIndex((row) => row.key === key);
+  if (at < 0) return null;
+  const { depth = 0, children = 0, folded } = rows[at]!;
+  const focus = (row?: TreeRow) => (row && row.key !== key ? { focus: row.key } : null);
+  switch (pressed) {
+    case "ArrowDown":
+      return focus(rows[at + 1]);
+    case "ArrowUp":
+      return focus(rows[at - 1]);
+    case "Home":
+      return focus(rows[0]);
+    case "End":
+      return focus(rows.at(-1));
+    case "ArrowRight":
+      if (!children) return null;
+      return folded ? { fold: key, on: false } : focus(rows[at + 1]);
+    case "ArrowLeft":
+      if (children && !folded) return { fold: key, on: true };
+      return depth ? focus(rows.slice(0, at).findLast((row) => (row.depth ?? 0) < depth)) : null;
+    default:
+      return null;
+  }
+}
+
+export interface RowHeights {
+  row: number;
+  /** A sub-agent's: its model takes a second line. */
+  under: number;
+}
+
+/** Top of each row, then the height of the whole list. */
+export function rowTops(rows: readonly TreeRow[], { row, under }: RowHeights): number[] {
+  const tops = [0];
+  for (const { depth } of rows) tops.push(tops.at(-1)! + (depth ? under : row));
+  return tops;
+}
+
+/** Index of the row at a height of the list, or of the closest one. `tops`: from `rowTops`. */
+export function rowAt(tops: readonly number[], y: number): number {
+  let low = 0;
+  let high = Math.max(0, tops.length - 2);
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (tops[middle]! <= y) low = middle;
+    else high = middle - 1;
+  }
+  return low;
 }
 
 export interface SwitchTarget {

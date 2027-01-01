@@ -23,7 +23,7 @@ import {
   type Thread,
   type ThreadEvent,
 } from "@yume/protocol";
-import { familyOf, finishedSince, toggleId } from "@yume/desktop/src/lib/sidebar.ts";
+import { familyOf, finishedSince, prunePins, toggleId } from "@yume/desktop/src/lib/sidebar.ts";
 import { DaemonClient, DaemonError, giveKeyBack, type ConnectionStatus } from "../lib/client.ts";
 import { batcher } from "../lib/batch.ts";
 import { mergeAddresses, savedComputers, type Computer, type PairedComputer } from "../lib/pairing.ts";
@@ -81,6 +81,8 @@ export interface AppState extends ThreadMarks {
   next: NewThread;
   theme: Theme;
   groupByProject: boolean;
+  /** Threads whose sub-agents are folded away in the list. */
+  foldedThreads: string[];
   notify: NotifyChoices;
   /** Whether this phone can receive them; null until it is known. */
   push: "on" | "local" | "missing" | "blocked" | null;
@@ -93,6 +95,7 @@ const EMPTY = {
   projects: [],
   threads: [],
   pinnedThreads: [],
+  foldedThreads: [],
   unread: [],
   bakus: [],
   comparisons: [],
@@ -233,13 +236,13 @@ export async function switchComputer(id: string) {
   const picked = selection;
   set({ ...EMPTY, computerId: id, drafts, connection: { state: "connecting" } });
   writeJson("computer", id);
-  const [token, marks] = await Promise.all([readToken(id), readJson<ThreadMarks | null>(marksKey(id), null)]);
+  const [token, marks, folded] = await Promise.all([readToken(id), readJson<ThreadMarks | null>(marksKey(id), null), readJson<unknown>(foldsKey(id), null)]);
   // The user may even have switched away and back while the keychain answered.
   if (picked !== selection) return;
   // A backup restored on another phone has the list, not the keys.
   if (!token) return set({ connection: { state: "refused" } });
 
-  set({ pinnedThreads: savedIds(marks?.pinnedThreads), unread: savedIds(marks?.unread) });
+  set({ pinnedThreads: savedIds(marks?.pinnedThreads), unread: savedIds(marks?.unread), foldedThreads: savedIds(folded) });
   const next = new DaemonClient(targetOf(computer, token), { nonce });
   client = next;
   next.onStatus = (connection) => {
@@ -278,7 +281,7 @@ export async function forgetComputer(id: string) {
   }
   await forgetToken(id);
   saveComputers(state.computers.filter((c) => c.id !== id));
-  const forgotten = forgetJson(marksKey(id));
+  const forgotten = Promise.all([forgetJson(marksKey(id)), forgetJson(foldsKey(id))]);
   awayDrafts.delete(id);
   saveDrafts();
   if (id === state.computerId) {
@@ -551,6 +554,7 @@ function refreshProviders() {
 
 /** Only the stable computer id and thread ids live here, independent of pairing keys and addresses. */
 const marksKey = (computerId: string) => `threadMarks.${computerId}`;
+const foldsKey = (computerId: string) => `foldedThreads.${computerId}`;
 const savedIds = (ids: unknown) => Array.isArray(ids) ? [...new Set(ids.filter((id): id is string => typeof id === "string" && Boolean(id.trim())))] : [];
 const sameIds = (a: string[], b: string[]) => a.length === b.length && a.every((id, i) => id === b[i]);
 
@@ -582,6 +586,14 @@ export function togglePin(threadId: string) {
   const thread = state.threads.find((t) => t.id === threadId);
   if (!thread || thread.bakuId || thread.archivedAt !== null) return;
   set(saveMarks(toggleId(state.pinnedThreads, threadId), state.unread));
+}
+
+/** Folds the sub-agents of a thread away in the list, or shows them again. */
+export function toggleFold(threadId: string) {
+  if (!state.computerId) return;
+  const foldedThreads = prunePins(toggleId(state.foldedThreads, threadId), state.threads.map((t) => t.id));
+  set({ foldedThreads });
+  writeJson(foldsKey(state.computerId), foldedThreads);
 }
 
 /** A reconnect leaves the previous messages visible while fetching the ones that arrived offline. */
