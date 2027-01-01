@@ -135,6 +135,12 @@ describe("parsing", () => {
       { workflowName: "CI", name: "test", status: "COMPLETED", conclusion: "FAILURE" },
       { workflowName: "CI", name: "test", status: "COMPLETED", conclusion: "SUCCESS" },
     ])).toHaveLength(2);
+    // A shared page must not let a later pass hide a different check that failed.
+    const shared = toChecks([
+      { workflowName: "CI", name: "Windows", status: "COMPLETED", conclusion: "FAILURE", detailsUrl: "https://github.com/example/yume/actions/runs/7", startedAt: "2026-12-31T10:00:00Z", completedAt: "2026-12-31T10:06:00Z" },
+      { workflowName: "Mobile", name: "Android", status: "COMPLETED", conclusion: "SUCCESS", detailsUrl: "https://github.com/example/yume/actions/runs/7", startedAt: "2026-12-31T10:00:00Z", completedAt: "2026-12-31T10:07:00Z" },
+    ]);
+    expect(shared.map((c) => [c.name, c.state])).toEqual([["Windows", "failed"], ["Android", "passed"]]);
   });
 
   it("tells why gh has no answer", () => {

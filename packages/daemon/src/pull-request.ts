@@ -176,7 +176,9 @@ export function toChecks(raw: GhCheck[]): PullRequestCheck[] {
   const seen = new Map<string, number>();
   raw.forEach((check, index) => {
     const url = webUrl(check.detailsUrl ?? check.targetUrl);
-    const key = url ? `url:${url}` : `row:${index}`;
+    const name = `${check.workflowName ?? ""}\0${check.name ?? check.context ?? ""}`;
+    // A page identifies a run of one named check. Two different checks that share a page stay distinct.
+    const key = url ? `url:${url}\0${name}` : `row:${index}`;
     const at = seen.get(key);
     if (at === undefined) {
       seen.set(key, unique.length);

@@ -79,7 +79,7 @@ export async function openBranchThread(page) {
 
   const run = (workflowName, name, minutes, conclusion = "SUCCESS") => ({
     workflowName, name, conclusion, status: conclusion ? "COMPLETED" : "IN_PROGRESS",
-    detailsUrl: `https://github.com/example/yume/actions/runs/${name.length}`,
+    detailsUrl: `https://github.com/example/yume/actions/runs/${encodeURIComponent(`${workflowName}-${name}`)}`,
     startedAt: new Date(now - 12 * MINUTE).toISOString(),
     completedAt: conclusion ? new Date(now - (12 - minutes) * MINUTE).toISOString() : undefined,
   });
