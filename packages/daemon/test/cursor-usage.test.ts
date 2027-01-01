@@ -10,6 +10,7 @@ import { AcpUpdateMapper, runAcpTurn } from "../src/providers/acp.ts";
 import { ClaudeStreamParser } from "../src/providers/claude-code.ts";
 import { CodexItemMapper, runCodexAppServerTurn } from "../src/providers/codex-app-server.ts";
 import { CursorStreamParser } from "../src/providers/cursor.ts";
+import { GeminiStreamParser } from "../src/providers/gemini.ts";
 import * as processTools from "../src/providers/process.ts";
 import { ProviderRegistry } from "../src/providers/registry.ts";
 import type { ProviderAdapter, TurnContext } from "../src/providers/types.ts";
@@ -122,7 +123,7 @@ describe("Cursor usage by turn", () => {
     store = new Store(db.db);
     projectId = store.createProject({ name: "p", path: dir }).id;
     const registry = new ProviderRegistry();
-    for (const id of ["cursor", "codex"]) registry.register(agent(id, (ctx) => run(ctx)));
+    for (const id of ["cursor", "codex", "gemini"]) registry.register(agent(id, (ctx) => run(ctx)));
     turns = new TurnRunner(store, registry, new EventBus(), { dataDir: dir });
     vi.spyOn(console, "error").mockImplementation(() => {});
   });
@@ -196,6 +197,20 @@ describe("Cursor usage by turn", () => {
     };
     await say("cursor");
     expect(cursor().turns).toBe(0);
+  });
+
+  it("does not mistake a headless setup error with empty usage for prompt acceptance", async () => {
+    run = async (ctx) => {
+      const parser = new GeminiStreamParser();
+      for (const obj of [
+        { type: "init", session_id: "gemini-existing" },
+        { type: "result", status: "error", stats: { input_tokens: 0, output_tokens: 0, duration_ms: 10 }, error: { type: "Auth", message: "not signed in" } },
+      ]) parser.push(JSON.stringify(obj)).forEach(ctx.emit);
+      throw new Error("not signed in");
+    };
+    const thread = await say("gemini");
+    expect(store.getThread(thread)).toMatchObject({ status: "error", providerSessionId: "gemini-existing" });
+    expect(store.usageSince("gemini", 0).turns).toBe(0);
   });
 
   it("counts an interrupted request only if the provider accepted it", async () => {

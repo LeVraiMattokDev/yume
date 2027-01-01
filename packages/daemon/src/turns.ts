@@ -741,7 +741,7 @@ export class TurnRunner {
     const toolCategories = new Map<string, string | undefined>();
 
     const onEvent = (e: ProviderEvent) => {
-      submitted ||= e.type === "submitted" || e.type === "text.delta" || e.type === "text" || e.type === "reasoning.delta" || e.type === "usage";
+      submitted ||= e.type === "submitted" || e.type === "text.delta" || e.type === "text" || e.type === "reasoning.delta";
       switch (e.type) {
         case "submitted":
           return;
@@ -760,9 +760,13 @@ export class TurnRunner {
         case "quota":
           this.opts.learn?.quota(thread.providerId, e.quota);
           return;
-        case "usage":
-          usage = { ...usage, ...stripUndefined(e.cumulative ? this.shareOf(thread, e.usage) : e.usage) };
+        case "usage": {
+          const delta = e.cumulative ? this.shareOf(thread, e.usage) : e.usage;
+          // Some CLIs send a final stats envelope, even when setup fails before the prompt.
+          submitted ||= [delta.inputTokens, delta.outputTokens, delta.cacheReadTokens, delta.cacheWriteTokens, delta.costUsd].some((n) => (n ?? 0) > 0);
+          usage = { ...usage, ...stripUndefined(delta) };
           return;
+        }
         case "window":
           this.recordContext(threadId, thread.providerId, e);
           return;
@@ -897,6 +901,7 @@ export class TurnRunner {
       .then(
         () => {
           const interrupted = ctrl.signal.aborted;
+          const counted = submitted || (!interrupted && usage !== undefined);
           // Queue: continue after a completed turn, or after a turn interrupted for a "steer" message.
           drainAfter = !interrupted || turn.steered;
           completed = !interrupted;
@@ -906,9 +911,9 @@ export class TurnRunner {
           const waits = waitDurations(this.store.replyWaits(threadId, turnId));
           assembler.finish("complete", turnStats(final, waits.get(turnId), wallMs));
           this.store.saveMessage(assembler.message);
-          if (submitted) this.store.logUsage(thread.providerId, final.model ?? served ?? thread.model, final, Date.now(), turnId);
+          if (counted) this.store.logUsage(thread.providerId, final.model ?? served ?? thread.model, final, Date.now(), turnId);
           this.bus.publish({ type: "turn.completed", threadId, turnId, usage: final, at: Date.now(), ...(interrupted ? { interrupted } : {}) });
-          this.store.appendEvent(threadId, turnId, interrupted ? "turn.interrupted" : "turn.completed", { usage: final, wallMs, submitted });
+          this.store.appendEvent(threadId, turnId, interrupted ? "turn.interrupted" : "turn.completed", { usage: final, wallMs, submitted: counted });
           this.publishThread(this.store.updateThread(threadId, { status: "idle" }));
         },
         (err: unknown) => {
