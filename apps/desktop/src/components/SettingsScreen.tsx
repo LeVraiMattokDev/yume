@@ -296,6 +296,11 @@ function Agents() {
   return (
     <>
       <Section title={t.settings.agents}>
+        {settings?.crossProvider !== undefined && (
+          <Row label={t.settings.crossProvider} hint={t.settings.crossProviderHint}>
+            <Toggle checked={settings.crossProvider} onChange={(on) => save({ crossProvider: on })} label={t.settings.crossProvider} />
+          </Row>
+        )}
         {installed.map((p) => {
           const setup = providerSetup(p.availability, t);
           return (

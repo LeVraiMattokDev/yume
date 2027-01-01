@@ -84,7 +84,7 @@ function AgentSettings() {
   const [error, setError] = useState("");
   if (!settings || !computer) return null;
 
-  const toggle = (key: "replySuggestions" | "shareContext", title: string, hint: string) => (
+  const toggle = (key: "replySuggestions" | "shareContext" | "crossProvider", title: string, hint: string) => (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16, paddingVertical: 12 }}>
       <View style={{ flex: 1, gap: 3 }}>
         <Text>{title}</Text>
@@ -109,6 +109,7 @@ function AgentSettings() {
         onPress={() => router.push({ pathname: "/choose", params: { what: "defaultModel" } })} />}
       {toggle("replySuggestions", t.settings.replySuggestions, t.settings.replySuggestionsHint)}
       {toggle("shareContext", t.settings.shareContext, t.settings.shareContextHint)}
+      {settings.crossProvider !== undefined && toggle("crossProvider", t.settings.crossProvider, t.settings.crossProviderHint)}
       {error && <ErrorNote text={error} />}
     </Card>
   );
