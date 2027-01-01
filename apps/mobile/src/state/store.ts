@@ -23,7 +23,7 @@ import {
   type Thread,
   type ThreadEvent,
 } from "@yume/protocol";
-import { familyOf, finishedSince, prunePins, toggleId } from "@yume/desktop/src/lib/sidebar.ts";
+import { familyOf, finishedSince, toggleId } from "@yume/desktop/src/lib/sidebar.ts";
 import { DaemonClient, DaemonError, giveKeyBack, type ConnectionStatus } from "../lib/client.ts";
 import { batcher } from "../lib/batch.ts";
 import { mergeAddresses, savedComputers, type Computer, type PairedComputer } from "../lib/pairing.ts";
@@ -470,6 +470,7 @@ function forgetThreads(ids: Set<string>) {
     if (open.delete(threadId)) void call("threads.unsubscribe", { threadId }).catch(() => {});
   }
   messageEvents.drop((event) => ids.has(messageThread(event)));
+  if (state.foldedThreads.some((id) => ids.has(id))) setFolded(state.foldedThreads.filter((id) => !ids.has(id)));
   const omit = <T,>(record: Record<string, T>) => {
     const remaining = { ...record };
     for (const id of ids) delete remaining[id];
@@ -588,13 +589,16 @@ export function togglePin(threadId: string) {
   set(saveMarks(toggleId(state.pinnedThreads, threadId), state.unread));
 }
 
-/** Folds the sub-agents of a thread away in the list, or shows them again. */
-export function toggleFold(threadId: string) {
-  if (!state.computerId) return;
-  const foldedThreads = prunePins(toggleId(state.foldedThreads, threadId), state.threads.map((t) => t.id));
+/** A fold whose thread is not in the list stays: the list may be missing or partial. Only a deleted thread loses its fold. */
+function setFolded(foldedThreads: string[]) {
+  // Without a client, the saved folds of this computer are not read yet: they must not be written over.
+  if (!state.computerId || !client) return;
   set({ foldedThreads });
   writeJson(foldsKey(state.computerId), foldedThreads);
 }
+
+/** Folds the sub-agents of a thread away in the list, or shows them again. */
+export const toggleFold = (threadId: string) => setFolded(toggleId(state.foldedThreads, threadId));
 
 /** A reconnect leaves the previous messages visible while fetching the ones that arrived offline. */
 function visibleThread() {

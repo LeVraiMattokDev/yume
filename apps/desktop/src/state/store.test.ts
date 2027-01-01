@@ -1068,14 +1068,50 @@ describe("Threads that finish out of sight", () => {
     expect(store.getState().foldedThreads).toEqual(["other"]);
   });
 
-  it("forgets the fold of a deleted thread", async () => {
-    daemon.answers["threads.list"] = () => [thread("open"), thread("root"), thread("other")];
-    const { store, connect } = await startFresh();
+  it("keeps the saved folds while the list of threads is missing or partial", async () => {
+    const sub = (id: string, parentThreadId: string) => ({ ...thread(id), parentThreadId });
+    const all = [thread("open"), thread("root"), sub("child", "root"), thread("other"), sub("leaf", "other")];
+    daemon.answers["threads.list"] = () => all;
+    const { store, connect, data } = await startFresh();
+    await connect();
+    const saved = () => JSON.parse(data.get(`yume.folded.${homeId}`)!);
+    store.toggleFold("root");
+    store.toggleFold("other");
+    await switchComputer(store, { ...home, token: "other-token" });
+
+    // Back on the first computer, whose list has not arrived yet.
+    let arrive!: (threads: unknown[]) => void;
+    daemon.answers["threads.list"] = () => new Promise((resolve) => (arrive = resolve));
+    const change = store.connectTo(home);
+    daemon.open!();
+    await vi.waitFor(() => expect(store.getState().foldedThreads).toEqual(["other", "root"]));
+    expect(store.getState().threads).toEqual([]);
+    store.toggleFold("new");
+    expect(store.getState().foldedThreads).toEqual(["new", "other", "root"]);
+    expect(saved()).toEqual(["new", "other", "root"]);
+    store.toggleFold("new");
+
+    // A list that lacks a folded thread: opening a sub-agent unfolds its own parents only.
+    await vi.waitFor(() => expect(arrive).toBeDefined());
+    arrive(all.filter((t) => t.id !== "root" && t.id !== "child"));
+    expect(await change).toBeNull();
+    await vi.waitFor(() => expect(store.getState().threads).toHaveLength(3));
+    await store.selectThread("leaf");
+    expect(store.getState().foldedThreads).toEqual(["root"]);
+    expect(saved()).toEqual(["root"]);
+  });
+
+  it("forgets the folds of a deleted thread and of a deleted project", async () => {
+    daemon.answers["threads.list"] = () => [thread("open"), thread("root"), thread("other"), { ...thread("away"), projectId: "prj_2" }];
+    const { store, connect, data } = await startFresh();
     await connect();
     store.toggleFold("root");
-    daemon.emit!({ type: "thread.deleted", threadId: "root", projectId: "prj_1" });
     store.toggleFold("other");
+    store.toggleFold("away");
+    daemon.emit!({ type: "thread.deleted", threadId: "root", projectId: "prj_1" });
+    daemon.emit!({ type: "project.deleted", projectId: "prj_2" });
     expect(store.getState().foldedThreads).toEqual(["other"]);
+    expect(JSON.parse(data.get(`yume.folded.${homeId}`)!)).toEqual(["other"]);
   });
 
   it("keeps old pins and unread replies with an offline startup address", async () => {

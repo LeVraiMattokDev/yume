@@ -957,6 +957,7 @@ function onEvent(e: DaemonEvent) {
       computerDrafts.unanswered.delete(e.threadId);
       computerDrafts.cache.remove(e.threadId);
       discardDraft(e.threadId);
+      dropFolds(gone);
       set((s) => ({
         threads: s.threads.filter((t) => t.id !== e.threadId),
         ...approvalState(s.approvals.filter((a) => a.threadId !== e.threadId)),
@@ -1245,10 +1246,14 @@ export function togglePin(threadId: string, on?: boolean) {
   set({ pinnedThreads });
 }
 
-function setFolded(threadIds: string[]) {
-  const foldedThreads = prunePins(threadIds, state.threads.map((t) => t.id));
+/** A fold whose thread is not in the list stays: the list may be missing or partial. Only a deleted thread loses its fold. */
+function setFolded(foldedThreads: string[]) {
   if (state.computerId) preferences.setItem(`yume.folded.${state.computerId}`, JSON.stringify(foldedThreads));
   set({ foldedThreads });
+}
+
+function dropFolds(threadIds: ReadonlySet<string>) {
+  if (state.foldedThreads.some((id) => threadIds.has(id))) setFolded(state.foldedThreads.filter((id) => !threadIds.has(id)));
 }
 
 /** Folds the sub-agents of a thread away in the sidebar, or shows them again; remembered on this computer. */
@@ -1258,9 +1263,7 @@ export function toggleFold(threadId: string, on?: boolean) {
 
 /** A sub-agent opened from the search or a notification shows in the sidebar too. */
 function unfoldTo(threadId: string) {
-  if (!state.foldedThreads.length) return;
-  const above = new Set(ancestorsOf(state.threads, threadId));
-  if (state.foldedThreads.some((id) => above.has(id))) setFolded(state.foldedThreads.filter((id) => !above.has(id)));
+  if (state.foldedThreads.length) dropFolds(new Set(ancestorsOf(state.threads, threadId)));
 }
 
 export async function createProject(name: string, path: string) {
@@ -1288,6 +1291,7 @@ export async function removeProject(projectId: string) {
 function forgetProject(projectId: string) {
   const gone = new Set(state.threads.filter((t) => t.projectId === projectId).map((t) => t.id));
   const goneProjects = new Set([projectId]);
+  dropFolds(gone);
   for (const id of gone) {
     releaseThread(id);
     approvalRead?.changed.add(id);
