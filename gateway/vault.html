@@ -74,6 +74,13 @@
     const status = document.getElementById("status");
     const list = document.getElementById("list");
     const secret = document.getElementById("secret");
+    const stopped = "The vault proxy stopped responding. Restart the vault and verify your grants before continuing.";
+    function disableAdmin() {
+      for (const id of ["allow", "refresh", "revoke", "code", "secret", "budget"]) {
+        const el = document.getElementById(id);
+        if (el) el.disabled = true;
+      }
+    }
     async function api(payload) {
       const response = await fetch("/api", {
         method: "POST",
@@ -81,6 +88,10 @@
         body: JSON.stringify(payload),
       });
       const data = await response.json();
+      if (response.status === 503) {
+        disableAdmin();
+        throw new Error(data.error || stopped);
+      }
       if (!response.ok || !data.ok) throw new Error("denied");
       return data.grants || [];
     }
@@ -109,8 +120,8 @@
         document.getElementById("code").value = "";
         await refresh();
         status.textContent = "Grant created. The proxy stays active.";
-      } catch {
-        status.textContent = "Refused. Check the code, its lifetime and the key.";
+      } catch (err) {
+        status.textContent = err && err.message === stopped ? stopped : "Refused. Check the code, its lifetime and the key.";
       } finally {
         secret.value = "";
       }
@@ -119,8 +130,8 @@
       try {
         await refresh();
         status.textContent = "Balances refreshed.";
-      } catch {
-        status.textContent = "Proxy unavailable.";
+      } catch (err) {
+        status.textContent = err && err.message === stopped ? stopped : "Proxy unavailable.";
       }
     };
     document.getElementById("revoke").onclick = async () => {
@@ -129,11 +140,11 @@
         await api({ action: "/revoke", id: list.value });
         await refresh();
         status.textContent = "Grant revoked.";
-      } catch {
-        status.textContent = "Revocation failed. Close the vault.";
+      } catch (err) {
+        status.textContent = err && err.message === stopped ? stopped : "Revocation failed. Close the vault.";
       }
     };
-    refresh().catch(() => { status.textContent = "Proxy unavailable."; });
+    refresh().catch((err) => { status.textContent = err && err.message === stopped ? stopped : "Proxy unavailable."; });
   </script>
 </body>
 </html>

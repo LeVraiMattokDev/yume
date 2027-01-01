@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 // Linux (and other non-Windows) vault. Windows keeps Vault.ps1 and DPAPI.
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, lstatSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ProxyPipe } from "./proxy-pipe.mjs";
-import { currentUser, isRoot, loadOrCreateMaster, lockVaultDir, vaultDir, wantsFileFallback } from "./store.mjs";
+import { currentUser, helperPath, isRoot, loadOrCreateMaster, lockVaultDir, vaultDir, wantsFileFallback } from "./store.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const argv = process.argv.slice(2);
@@ -27,24 +27,56 @@ if (process.platform === "win32" && !selfTest) {
 }
 
 function uidOf(name) {
-  const passwd = readFileSync("/etc/passwd", "utf8");
-  for (const line of passwd.split("\n")) {
-    const [user, , uid] = line.split(":");
-    if (user === name) return Number(uid);
+  const run = (bin) => execFileSync(bin, ["-u", "--", name], { encoding: "utf8", timeout: 3000 }).trim();
+  let uid;
+  try {
+    uid = run("/usr/bin/id");
+  } catch {
+    try {
+      uid = run("id");
+    } catch {
+      throw new Error("Unknown agent account: " + name);
+    }
   }
-  throw new Error("Unknown agent account: " + name);
+  if (!/^\d+$/.test(uid)) throw new Error("Unknown agent account: " + name);
+  return Number(uid);
 }
 
-function assertSafePath(path, agentUid, label) {
-  const st = lstatSync(path);
+function lstatOptional(path) {
+  try {
+    return lstatSync(path);
+  } catch (err) {
+    if (err && err.code === "ENOENT") return null;
+    throw err;
+  }
+}
+
+function assertSafePath(path, agentUid, label, { optional = false, allowSticky = false } = {}) {
+  const st = lstatOptional(path);
+  if (!st) {
+    if (optional) return;
+    throw new Error(label + " is missing.");
+  }
   if (st.isSymbolicLink()) {
     throw new Error(label + " must not be a symbolic link.");
   }
   if (agentUid !== undefined && st.uid === agentUid) {
     throw new Error(label + " is owned by the agent account.");
   }
-  if ((st.mode & 0o022) !== 0) {
+  const writable = (st.mode & 0o022) !== 0;
+  const sticky = (st.mode & 0o1000) !== 0;
+  if (writable && !(allowSticky && sticky)) {
     throw new Error(label + " is writable by group or others.");
+  }
+}
+
+function walkParents(start, agentUid, label, allowSticky) {
+  let current = resolve(start);
+  while (true) {
+    assertSafePath(current, agentUid, label + " parent " + current, { allowSticky });
+    const parent = dirname(current);
+    if (parent === current) break;
+    current = parent;
   }
 }
 
@@ -88,13 +120,20 @@ lockVaultDir(dir);
 if (!selfTest) {
   try {
     const agentUid = agentUser ? uidOf(agentUser) : undefined;
-    assertSafePath(dir, agentUid, "The vault directory");
-    assertSafePath(here, agentUid, "The vault program directory");
-    for (const name of ["vault.mjs", "main.mjs", "service.mjs", "store.mjs", "vault.html", "proxy-pipe.mjs", "yume-vault-key"]) {
-      const path = join(here, name);
-      if (!existsSync(path)) continue;
-      assertSafePath(path, agentUid, name);
+    const allowSticky = process.env.YUME_VAULT_TEST === "1";
+    if (process.argv[1]) {
+      assertSafePath(process.argv[1], agentUid, "The vault script path");
+      walkParents(dirname(resolve(process.argv[1])), agentUid, "The vault script", allowSticky);
     }
+    assertSafePath(dir, agentUid, "The vault directory");
+    walkParents(dir, agentUid, "The vault directory", allowSticky);
+    assertSafePath(here, agentUid, "The vault program directory");
+    walkParents(here, agentUid, "The vault program directory", allowSticky);
+    for (const name of ["vault.mjs", "main.mjs", "service.mjs", "store.mjs", "vault.html", "proxy-pipe.mjs", "yume-vault-key"]) {
+      assertSafePath(join(here, name), agentUid, name, { optional: name === "yume-vault-key" });
+    }
+    const helper = helperPath();
+    if (helper) assertSafePath(helper, agentUid, "yume-vault-key");
   } catch (err) {
     console.error(err.message);
     process.exit(1);
@@ -153,7 +192,7 @@ function authenticatedHtml(token) {
   return html.replace("/*YUME_VAULT_TOKEN*/", `window.__YUME_VAULT_TOKEN = ${JSON.stringify(token)};`);
 }
 
-function serveUi(pipe, token, nonce) {
+function serveUi(pipe, token, nonce, boot) {
   let nonceOpen = true;
   let liveToken = token;
   const server = createServer(async (req, res) => {
@@ -181,6 +220,14 @@ function serveUi(pipe, token, nonce) {
       const posted = new URLSearchParams(body).get("nonce");
       if (!nonceOpen || posted !== nonce) return deny();
       nonceOpen = false;
+      if (boot?.file) {
+        try {
+          rmSync(boot.file, { force: true });
+        } catch {
+          // The bootstrap file is single-use even if unlink fails.
+        }
+        boot.file = null;
+      }
       res.writeHead(200, securityHeaders({ "content-type": "text/html; charset=utf-8" }));
       res.end(authenticatedHtml(liveToken));
       return;
@@ -210,6 +257,14 @@ function serveUi(pipe, token, nonce) {
         res.writeHead(200, securityHeaders({ "content-type": "application/json" }));
         res.end(JSON.stringify({ ok: true, grants }));
       } catch {
+        if (pipe.closed) {
+          res.writeHead(503, securityHeaders({ "content-type": "application/json" }));
+          res.end(JSON.stringify({
+            ok: false,
+            error: "The vault proxy stopped responding. Restart the vault and verify your grants before continuing.",
+          }));
+          return;
+        }
         deny();
       }
       return;
@@ -307,10 +362,12 @@ if (selfTest) {
 } else {
   const token = randomBytes(32).toString("hex");
   const nonce = randomBytes(32).toString("hex");
-  const server = serveUi(pipe, token, nonce);
+  const boot = { file: null };
+  const server = serveUi(pipe, token, nonce, boot);
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address();
   const bootFile = writeBootstrap(port, nonce);
+  boot.file = bootFile;
   console.log("Yume vault listening on 127.0.0.1.");
   const opener = process.env.YUME_VAULT_BROWSER || (process.platform === "darwin" ? "open" : "xdg-open");
   if (process.env.DISPLAY || process.env.WAYLAND_DISPLAY) {

@@ -14,7 +14,8 @@ These hold on Windows and Linux:
 - Budget is reserved atomically before a provider call.
 - Revocation clears the stored key.
 - Keys and secrets are never written to logs.
-- The Linux vault writes a `0600` bootstrap file that posts a single-use nonce. The admin token is then held only in the vault page memory and sent as `X-Yume-Vault-Token`. It is not placed in the URL, logs, cookies, or browser opener arguments.
+- The Linux vault writes a `0600` bootstrap file that posts a single-use nonce. After that nonce is accepted, the bootstrap file is deleted. The admin token is then held only in the vault page memory and sent as `X-Yume-Vault-Token`. It is not placed in the URL, logs, cookies, or browser opener arguments.
+- If the vault proxy stops responding, the vault UI shows a restart message and disables Authorize, Refresh and Revoke.
 
 A local administrator, or an agent that can control the vault session, can still bypass this protection. Do not paste a key into a thread, a terminal, or the clipboard of the agent session.
 
@@ -22,7 +23,7 @@ A local administrator, or an agent that can control the vault session, can still
 
 1. Use a second standard user for the vault. From the agent account, note `whoami`.
 2. Install Node.js 24 or later, and a Secret Service provider such as GNOME Keyring or KWallet. Secret Service access needs either the compiled `yume-vault-key` helper or `libsecret-tools` (`secret-tool`) on Ubuntu.
-3. Copy `gateway/vault.mjs`, `gateway/proxy-pipe.mjs`, `gateway/store.mjs`, `gateway/main.mjs`, `gateway/service.mjs` and `gateway/vault.html` to a directory the agents cannot write, for example `/opt/yume-vault`. The directory and those files must not be symbolic links, must not be owned by the agent account, and must not be group-writable or world-writable.
+3. Copy `gateway/vault.mjs`, `gateway/proxy-pipe.mjs`, `gateway/store.mjs`, `gateway/main.mjs`, `gateway/service.mjs` and `gateway/vault.html` to a directory the agents cannot write, for example `/opt/yume-vault`. The script path, those files, the selected `yume-vault-key` helper, and every parent directory up to `/` must not be symbolic links, must not be owned by the agent account, and must not be group-writable or world-writable.
 4. In the agent session, set `YUME_LOCAL_PROXY=1` for the daemon and restart Yume.
 5. In the vault session:
 

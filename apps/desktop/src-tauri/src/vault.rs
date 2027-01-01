@@ -271,6 +271,11 @@ fn decode_hex_key(hex_key: &str) -> Result<MasterKey, String> {
     Ok(key)
 }
 
+/// File fallback is on only when the environment value is exactly `1`.
+pub fn file_fallback_enabled(value: Option<&str>) -> bool {
+    value == Some("1")
+}
+
 fn warn_file_fallback() {
     eprintln!("Warning: Secret Service is unavailable. Using a 0600 file store for the vault master key.");
 }
@@ -317,7 +322,7 @@ pub fn open_store(vault_dir: &Path, file_fallback: bool) -> Result<Box<dyn Maste
 pub fn vault_key_main() {
     let mut args = std::env::args().skip(1);
     let mut dir = None;
-    let mut file_fallback = std::env::var("YUME_VAULT_FILE_FALLBACK").ok().as_deref() == Some("1");
+    let mut file_fallback = file_fallback_enabled(std::env::var("YUME_VAULT_FILE_FALLBACK").ok().as_deref());
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--dir" => dir = args.next().map(PathBuf::from),
@@ -413,11 +418,34 @@ mod tests {
 
     #[test]
     fn file_fallback_requires_exact_one() {
-        assert_ne!(Some("0"), Some("1"));
-        assert_eq!(std::env::var("YUME_VAULT_FILE_FALLBACK_TEST_UNUSED").ok().as_deref() == Some("1"), false);
-        for value in ["", "0", "false", "true"] {
-            assert_ne!(value, "1");
+        assert!(!file_fallback_enabled(None));
+        assert!(!file_fallback_enabled(Some("")));
+        assert!(!file_fallback_enabled(Some("0")));
+        assert!(!file_fallback_enabled(Some("false")));
+        assert!(!file_fallback_enabled(Some("true")));
+        assert!(file_fallback_enabled(Some("1")));
+    }
+
+    struct FailingStore;
+
+    impl MasterKeyStore for FailingStore {
+        fn name(&self) -> &'static str {
+            "failing"
         }
-        assert_eq!("1", "1");
+        fn load(&self) -> Result<Option<MasterKey>, String> {
+            Err("Secret Service unavailable".into())
+        }
+        fn create(&self) -> Result<MasterKey, String> {
+            panic!("create must not run after a keyring load error");
+        }
+    }
+
+    #[test]
+    fn load_error_never_creates_a_key() {
+        let dir = temp_dir();
+        let err = load_or_create_key(&FailingStore, &dir).unwrap_err();
+        assert!(err.contains("Secret Service unavailable"));
+        assert!(!dir.join("master.key").exists());
+        let _ = fs::remove_dir_all(dir);
     }
 }

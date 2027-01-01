@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, platform, tmpdir, userInfo } from "node:os";
 import { dirname, join } from "node:path";
 import { randomBytes } from "node:crypto";
@@ -45,7 +45,7 @@ function inTest(env = process.env) {
   return env.YUME_VAULT_TEST === "1" || env.NODE_TEST_CONTEXT !== undefined;
 }
 
-function helperPath(env = process.env) {
+export function helperPath(env = process.env) {
   if (inTest(env) && env.YUME_VAULT_KEY_HELPER) return env.YUME_VAULT_KEY_HELPER;
   const names = platform() === "win32" ? ["yume-vault-key.exe"] : ["yume-vault-key"];
   const roots = [
@@ -56,7 +56,12 @@ function helperPath(env = process.env) {
   for (const root of roots) {
     for (const name of names) {
       const path = join(root, name);
-      if (existsSync(path)) return path;
+      try {
+        lstatSync(path);
+        return path;
+      } catch (err) {
+        if (!err || err.code !== "ENOENT") throw err;
+      }
     }
   }
   return null;
