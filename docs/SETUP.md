@@ -51,7 +51,7 @@ In remote mode the daemon listens on `0.0.0.0`. Put it behind TLS (Caddy, Tailsc
 | --- | --- |
 | `YUME_TOKEN` | Token that apps and assistants connect with, 32 characters at least (default: one is generated and kept in the `token` file of the data directory). Set it when a server gets its secrets from the environment. Anyone who has it controls Yume and its terminal, so keep it secret |
 | `YUME_ALLOWED_ORIGINS` | Web addresses allowed to connect to the daemon from a browser, separated by commas: `https://yume.example.com,https://other.example.com`. The desktop app and `http://localhost:1420` always are. Same as `--allow-origin`, which can be repeated |
-| `YUME_DATA_DIR` | Data directory (default `~/.yume`): SQLite database, token, worktrees, attachments |
+| `YUME_DATA_DIR` | Data directory (default `~/.yume` on Windows and Linux): SQLite database, token, worktrees, attachments. The Linux vault uses `$XDG_DATA_HOME/yume-vault` instead |
 | `YUME_PORT`, `YUME_HOST`, `YUME_MODE` | Daemon listen address and mode (default `127.0.0.1:7420`, `local`) |
 | `YUME_HOSTNAME` | Machine name shown in the UI |
 | `YUME_SHELL` | Shell for the built-in terminal (default `$SHELL`, `pwsh`/`powershell.exe` on Windows) |

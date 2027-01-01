@@ -135,7 +135,7 @@ export function defaultShell(): { file: string; args: string[] } {
 
 /**
  * Built-in terminals: one shell per slot, started in the thread's working folder (root or worktree).
- * node-pty when available (real TTY, TUIs, colors); otherwise a "pipe" fallback (plain stdin/stdout).
+ * node-pty when available (Unix PTY on Linux and macOS, ConPTY on Windows); otherwise a "pipe" fallback (plain stdin/stdout).
  * Output is broadcast as `terminal.data` events and kept in memory to redraw the terminal.
  */
 export class TerminalManager {
