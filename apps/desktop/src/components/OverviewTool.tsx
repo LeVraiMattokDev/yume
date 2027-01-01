@@ -53,7 +53,9 @@ export function OverviewTool({ thread }: { thread: Thread }) {
   const status = useApp((s) => s.git[id]);
   const statusError = useApp((s) => s.gitErrors[id]);
   const connected = useApp((s) => s.connection.state === "open");
+  const visible = useVisible();
   const [asked, setAsked] = useState(0);
+  const forcePr = useRef(false);
   useGitPolling(id, POLL_MS);
 
   const repo = Boolean(status?.isRepo && !status.missing && !status.refusal);
@@ -65,8 +67,9 @@ export function OverviewTool({ thread }: { thread: Thread }) {
   );
   const push = status && own ? pushState(status) : null;
   const branch = overview?.branch ?? (own ? status?.branch : worktree?.branch) ?? null;
-  const pullRequest = usePullRequest(thread, repo ? branch : null, overview?.head, status?.upstream, push?.kind === "pushed", connected, asked);
+  const pullRequest = usePullRequest(thread, repo ? branch : null, overview?.head, status?.upstream, push?.kind === "pushed", connected, visible, asked, forcePr);
   const refresh = () => {
+    forcePr.current = true;
     void refreshGit(id);
     setAsked((n) => n + 1);
   };
@@ -76,30 +79,39 @@ export function OverviewTool({ thread }: { thread: Thread }) {
   return (
     <Sections.Provider value={sections}>
       <div data-overview="" className="yume-scroll @container h-full overflow-x-hidden overflow-y-auto pb-3">
-        <Workspace thread={thread} branch={branch} status={status} statusError={statusError} overview={overview} push={push} onRefresh={refresh} />
+        <Workspace thread={thread} branch={branch} status={status} statusError={statusError} overview={overview} overviewError={overviewError} push={push} onRefresh={refresh} />
         {overviewError && !overview && <ReadError title={t.git.branchFailed} error={overviewError} retry={refresh} />}
         {repo && branch && <PullRequestSection thread={thread} {...pullRequest} overview={overview} onRetry={refresh} />}
         {repo && own && <Changes thread={thread} status={status!} overview={overview} />}
-        {repo && overview && overview.commits.length > 0 && <Commits threadId={id} overview={overview} push={push} />}
+        {repo && overview && overview.commits.length > 0 && <Commits threadId={id} overview={overview} push={push} overviewError={overviewError} onRetry={refresh} />}
         <Session thread={thread} />
       </div>
     </Sections.Provider>
   );
 }
 
+function useVisible() {
+  const [visible, setVisible] = useState(() => document.visibilityState === "visible");
+  useEffect(() => {
+    const on = () => setVisible(document.visibilityState === "visible");
+    document.addEventListener("visibilitychange", on);
+    return () => document.removeEventListener("visibilitychange", on);
+  }, []);
+  return visible;
+}
+
 /** Asks GitHub only while the app is on screen, as often as the answer may change, and once the agent, who may have opened it, is done. */
-function usePullRequest({ id: threadId, status }: Thread, branch: string | null, head: string | null | undefined, upstream: string | null | undefined, pushed: boolean, connected: boolean, asked: number) {
+function usePullRequest({ id: threadId, status }: Thread, branch: string | null, head: string | null | undefined, upstream: string | null | undefined, pushed: boolean, connected: boolean, visible: boolean, asked: number, force: { current: boolean }) {
   const [turn, setTurn] = useState(0);
-  const first = useRef(true);
   const read = useLive<PullRequestReport>(
     branch ? `pr:${threadId}:${branch}` : null,
     JSON.stringify([connected, upstream, pushed && head, asked, turn, status === "running"]),
     () => {
-      // Coming back to the tab may take the last answer of the daemon. What changed since may not.
-      const refresh = !first.current;
-      first.current = false;
+      const refresh = force.current;
+      force.current = false;
       return call("git.pullRequestStatus", { threadId, refresh }, 40_000);
     },
+    connected && visible,
   );
   const delay = pullRequestDelay(read.data, { head, pushed });
   const active = branch !== null && connected;
@@ -170,6 +182,17 @@ function Fact({ icon, label, children, actions }: { icon: ReactNode; label: stri
   );
 }
 
+/** The last reading stays on screen, with a way to try again. */
+function Stale({ retry }: { retry: () => void }) {
+  const t = useT();
+  return (
+    <div className="mt-1.5 flex items-center gap-2">
+      <p role="status" className="min-w-0 flex-1 text-xs text-ink-mute">{t.overview.stale}</p>
+      <ActionButton onClick={retry}>{t.common.retry}</ActionButton>
+    </div>
+  );
+}
+
 function More({ children, open, onClick }: { children: ReactNode; open: boolean; onClick: () => void }) {
   return (
     <button type="button" aria-expanded={open} onClick={onClick} className="yume-item mt-0.5 flex h-7 items-center gap-1 rounded-chip px-2 text-xs font-medium whitespace-nowrap text-sky-ink hover:bg-sky/8">
@@ -181,12 +204,13 @@ function More({ children, open, onClick }: { children: ReactNode; open: boolean;
 
 /* Workspace */
 
-function Workspace({ thread, branch, status, statusError, overview, push, onRefresh }: {
+function Workspace({ thread, branch, status, statusError, overview, overviewError, push, onRefresh }: {
   thread: Thread;
   branch: string | null;
   status?: GitStatus;
   statusError?: string;
   overview?: GitOverview;
+  overviewError?: string;
   push: PushState | null;
   onRefresh: () => void;
 }) {
@@ -240,6 +264,8 @@ function Workspace({ thread, branch, status, statusError, overview, push, onRefr
       ) : statusError && !status ? (
         <p role="alert" className="mt-1.5 text-xs text-ember-ink [overflow-wrap:anywhere]">{t.git.statusFailed}{t.common.colon}{statusError}</p>
       ) : null}
+      {overviewError && overview && <Stale retry={onRefresh} />}
+      {statusError && status && <Stale retry={onRefresh} />}
     </Part>
   );
 }
@@ -277,8 +303,13 @@ function PullRequestSection({ thread, report, error, overview, onRetry }: { thre
   const creatable = report?.state === "none" && thread.worktree && !thread.archivedAt && ownFolder(thread) && Boolean(overview?.base?.ahead);
   return (
     <Part id="pullRequest" title={t.overview.pullRequest} summary={found && <span className="font-mono">#{found.number}</span>}>
-      {found ? <Found thread={thread} pr={found} /> : report?.state === "failed" || (error && !report) ? (
+      {found ? <Found thread={thread} pr={found} stale={Boolean(error)} onRetry={onRetry} /> : report?.state === "failed" || (error && !report) ? (
         <div className="-mx-4"><ReadError title={t.overview.prFailed} error={report?.state === "failed" ? report.reason : error!} retry={onRetry} /></div>
+      ) : error && report ? (
+        <>
+          <p role="status" className="text-sm text-ink-mute">{report.state !== "found" ? t.overview.noPr[report.state] : t.common.loading}</p>
+          <Stale retry={onRetry} />
+        </>
       ) : (
         <div className="flex items-center gap-3">
           <p role="status" className="min-w-0 flex-1 text-sm text-ink-mute">{report && report.state !== "found" ? t.overview.noPr[report.state] : t.common.loading}</p>
@@ -289,7 +320,7 @@ function PullRequestSection({ thread, report, error, overview, onRetry }: { thre
   );
 }
 
-function Found({ thread, pr }: { thread: Thread; pr: PullRequest }) {
+function Found({ thread, pr, stale, onRetry }: { thread: Thread; pr: PullRequest; stale?: boolean; onRetry: () => void }) {
   const t = useT();
   const live = pr.state === "open" || pr.state === "draft";
   const failed = pr.checks.filter((c) => c.state === "failed");
@@ -316,6 +347,7 @@ function Found({ thread, pr }: { thread: Thread; pr: PullRequest }) {
       </div>
       {live && pr.conflicts && <p className="mt-2 flex items-center gap-1.5 text-xs text-ember-ink"><IconAlert width={14} height={14} className="shrink-0" />{t.overview.conflicts(pr.base)}</p>}
       {pr.checks.length > 0 ? <Checks checks={pr.checks} action={fix} /> : fix && <div className="mt-2">{fix}</div>}
+      {stale && <Stale retry={onRetry} />}
     </>
   );
 }
@@ -407,10 +439,11 @@ interface ChangedFile {
 function Changes({ thread, status, overview }: { thread: Thread; status: GitStatus; overview?: GitOverview }) {
   const t = useT();
   const { id, worktree } = thread;
-  const ownBranch = worktree && !thread.archivedAt && status.branch === worktree.branch && overview?.base;
+  const ownBranch = Boolean(overview?.base && ownFolder(thread) && !thread.archivedAt && (!worktree || status.branch === worktree.branch));
   const head = overview?.head ?? undefined;
   const baseHead = overview?.base?.head;
-  const { data: branch, error } = useLive(ownBranch ? `branch:${id}` : null, `${head}:${baseHead}`, () => call("git.branch", { threadId: id }));
+  const [again, setAgain] = useState(0);
+  const { data: branch, error } = useLive(ownBranch ? `branch:${id}` : null, `${head}:${baseHead}:${again}`, () => call("git.branch", { threadId: id }));
   const [all, setAll] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
 
@@ -443,6 +476,7 @@ function Changes({ thread, status, overview }: { thread: Thread; status: GitStat
         </>
       ) : !error && <p role="status" className="text-sm text-ink-mute">{t.git.cleanHint}</p>}
       {error && !branch && <p role="alert" className="text-xs text-ember-ink [overflow-wrap:anywhere]">{t.git.branchFailed}{t.common.colon}{error}</p>}
+      {error && branch && <Stale retry={() => setAgain((n) => n + 1)} />}
     </Part>
   );
 }
@@ -478,10 +512,13 @@ function FileDiff({ threadId, file, committed, status, head, baseHead }: { threa
       ) : diff.binary ? (
         <BinaryDiff diff={diff.diff} className="px-3 py-2 text-xs" read={() => call("git.diff", { threadId, path, oldPath, committed, images: true })} />
       ) : (
-        <DiffView
-          diff={diff.diff} path={path} truncated={diff.truncated} maxHeight={DIFF_HEIGHT}
-          onReview={note ? (rows) => note({ path, oldPath, committed, beforeCommit, lines: diffLines(rows) }) : undefined}
-        />
+        <>
+          {error && <div className="border-b border-cloud-line px-1"><Stale retry={() => setAgain((n) => n + 1)} /></div>}
+          <DiffView
+            diff={diff.diff} path={path} truncated={diff.truncated} maxHeight={DIFF_HEIGHT}
+            onReview={note && !error ? (rows) => note({ path, oldPath, committed, beforeCommit, lines: diffLines(rows) }) : undefined}
+          />
+        </>
       )}
     </div>
   );
@@ -489,7 +526,7 @@ function FileDiff({ threadId, file, committed, status, head, baseHead }: { threa
 
 /* Commits */
 
-function Commits({ threadId, overview, push }: { threadId: string; overview: GitOverview; push: PushState | null }) {
+function Commits({ threadId, overview, push, overviewError, onRetry }: { threadId: string; overview: GitOverview; push: PushState | null; overviewError?: string; onRetry: () => void }) {
   const t = useT();
   const [all, setAll] = useState(false);
   const { base, commits } = overview;
@@ -508,6 +545,7 @@ function Commits({ threadId, overview, push }: { threadId: string; overview: Git
         )}
       </ol>
       {commits.length > COMMITS && <div className="-mx-2"><More open={all} onClick={() => setAll(!all)}>{all ? t.overview.fewerCommits : t.overview.moreCommits(commits.length - COMMITS)}</More></div>}
+      {overviewError && <Stale retry={onRetry} />}
     </Part>
   );
 }

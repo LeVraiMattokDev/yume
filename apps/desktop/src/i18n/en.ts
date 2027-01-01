@@ -790,6 +790,7 @@ export const en = {
     fewerCommits: "Show fewer",
     session: "Session",
     replies: (n: number) => `${n} ${n === 1 ? "reply" : "replies"}`,
+    stale: "Could not refresh. Showing the last reading.",
   },
   artifacts: {
     title: "Artifacts",

@@ -23,7 +23,7 @@ const recall = <T,>(scope: string | null): Read<T> | undefined => (scope !== nul
  * (null: nothing to read): another one starts afresh, a new version keeps the last answer on screen meanwhile, and
  * so does a failure. One read at a time: versions that pass during a read make a single one after it.
  */
-export function useLive<T>(scope: string | null, version: unknown, load: () => Promise<T>): { data?: T; error?: string } {
+export function useLive<T>(scope: string | null, version: unknown, load: () => Promise<T>, enabled = true): { data?: T; error?: string } {
   const [read, setRead] = useState<Read<T> | undefined>(() => recall(scope));
   const job = useRef<{ scope: string; busy: boolean; again: boolean } | null>(null);
   const latest = useRef(load);
@@ -33,6 +33,7 @@ export function useLive<T>(scope: string | null, version: unknown, load: () => P
       job.current = null;
       return;
     }
+    if (!enabled) return;
     const mine = job.current?.scope === scope ? job.current : (job.current = { scope, busy: false, again: false });
     const run = () => {
       mine.busy = true;
@@ -52,7 +53,7 @@ export function useLive<T>(scope: string | null, version: unknown, load: () => P
     };
     if (mine.busy) mine.again = true;
     else run();
-  }, [scope, version]);
+  }, [scope, version, enabled]);
   useEffect(() => () => { job.current = null; }, []);
   return (read?.scope === scope ? read : recall<T>(scope)) ?? {};
 }

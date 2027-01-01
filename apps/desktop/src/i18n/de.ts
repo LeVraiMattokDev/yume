@@ -833,6 +833,7 @@ export const de: Messages = {
     fewerCommits: "Weniger anzeigen",
     session: "Sitzung",
     replies: (n) => (n === 1 ? "1 Antwort" : `${n} Antworten`),
+    stale: "Aktualisieren fehlgeschlagen. Letzter Stand wird gezeigt.",
   },
   artifacts: {
     title: "Artefakte",
