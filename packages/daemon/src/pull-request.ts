@@ -49,12 +49,15 @@ interface GhCandidate {
 const DETAILS = "number,title,url,state,isDraft,reviewDecision,latestReviews,mergeable,baseRefName,headRefOid,additions,deletions,changedFiles,statusCheckRollup";
 const LIST = "number,state,headRepositoryOwner,headRepository";
 const GH_PATIENCE_MS = 15_000;
+/** The desktop waits 40 s: parent, list and view share this budget. */
+const LOOKUP_MS = 36_000;
 /** Every window and every tab switch may ask: GitHub hears about it this often at most. */
 const KEPT_MS = 10_000;
-
 /** Reads the pull request of a branch with the GitHub CLI, with the account the user gave it. */
 export class PullRequests {
   private readonly reads = new Map<string, { at: number; pending: boolean; report: Promise<PullRequestReport> }>();
+  /** Parent of a repository, or null when it is not a fork. Kept so a refresh does not ask again. */
+  private readonly parents = new Map<string, { host: string; path: string } | null>();
 
   read({ top, branch }: Pick<ThreadHistory, "top" | "branch">, refresh = false): Promise<PullRequestReport> {
     const key = `${top}\0${branch}`;
@@ -64,7 +67,7 @@ export class PullRequests {
     if (kept?.pending) return kept.report;
     if (kept && !refresh && now - kept.at < KEPT_MS) return kept.report;
     for (const [other, { at, pending }] of this.reads) if (!pending && now - at >= KEPT_MS) this.reads.delete(other);
-    const report = readPullRequest(top, branch);
+    const report = readPullRequest(top, branch, this.parents);
     const entry = { at: now, pending: true, report };
     this.reads.set(key, entry);
     report.then(
@@ -83,41 +86,59 @@ export class PullRequests {
   }
 }
 
-async function readPullRequest(top: string, branch: string | null): Promise<PullRequestReport> {
+async function readPullRequest(top: string, branch: string | null, parents: Map<string, { host: string; path: string } | null>): Promise<PullRequestReport> {
+  const deadline = Date.now() + LOOKUP_MS;
   const remote = await remoteOf(top, branch);
   if (!remote) return { state: "no-remote" };
   const fetch = repoAddress(remote.url);
   const head = repoAddress(await remotePushUrl(top, remote)) ?? fetch;
   if (!head || /gitlab|bitbucket/i.test(head.host)) return { state: "unsupported" };
   if (!branch) return { state: "none" };
-  const base = (await pullRequestBase(top, head, fetch)) ?? head;
+  const inferred = (await pullRequestBase(top, head, fetch, deadline, parents)) ?? head;
+  const first = await findPullRequest(top, inferred, head.path, branch, deadline);
+  if (first.state !== "none") return first;
+  const same = inferred.host.toLowerCase() === head.host.toLowerCase() && inferred.path.toLowerCase() === head.path.toLowerCase();
+  return same ? first : findPullRequest(top, head, head.path, branch, deadline);
+}
+
+async function findPullRequest(
+  top: string,
+  base: { host: string; path: string },
+  headPath: string,
+  branch: string,
+  deadline: number,
+): Promise<PullRequestReport> {
   const repo = `${base.host}/${base.path}`;
-  const headFilter = head.path.toLowerCase() === base.path.toLowerCase() && head.host.toLowerCase() === base.host.toLowerCase()
-    ? branch
-    : `${head.path.split("/")[0]}:${branch}`;
+  // `gh pr list --head` takes a branch name only: "<owner>:<branch>" is not supported.
   // `=` keeps a branch that starts with a dash from being read as an option. `--repo` is the repository that holds the pull request.
-  const listed = await gh(top, ["pr", "list", `--repo=${repo}`, `--head=${headFilter}`, "--state=all", "--limit=30", `--json=${LIST}`]);
+  const listed = await gh(top, ["pr", "list", `--repo=${repo}`, `--head=${branch}`, "--state=all", "--limit=30", `--json=${LIST}`], deadline);
   if ("report" in listed) return listed.report;
-  const number = pickPullRequest(listed.json as GhCandidate[], head.path);
+  const number = pickPullRequest(listed.json as GhCandidate[], headPath);
   if (number === null) return { state: "none" };
-  const found = await gh(top, ["pr", "view", String(number), `--repo=${repo}`, `--json=${DETAILS}`]);
+  const found = await gh(top, ["pr", "view", String(number), `--repo=${repo}`, `--json=${DETAILS}`], deadline);
   if ("report" in found) return found.report;
   return { state: "found", pullRequest: toPullRequest(found.json as GhPullRequest) };
 }
 
 /** The repository that holds the pull request: the fetch URL when it differs from the push URL, else `upstream`, else the parent of a fork. */
-async function pullRequestBase(top: string, head: { host: string; path: string }, fetch: { host: string; path: string } | null) {
+async function pullRequestBase(top: string, head: { host: string; path: string }, fetch: { host: string; path: string } | null, deadline: number, parents: Map<string, { host: string; path: string } | null>) {
   if (fetch && (fetch.host.toLowerCase() !== head.host.toLowerCase() || fetch.path.toLowerCase() !== head.path.toLowerCase()) && !/gitlab|bitbucket/i.test(fetch.host)) {
     return fetch;
   }
   const upstream = await remoteOfName(top, "upstream");
   const headName = head.path.split("/")[1]?.toLowerCase();
   const upstreamName = upstream?.path.split("/")[1]?.toLowerCase();
-  // Same repository name, another owner: the usual fork layout. A different name is another project.
-  if (upstream && headName && upstreamName === headName && (upstream.host.toLowerCase() !== head.host.toLowerCase() || upstream.path.toLowerCase() !== head.path.toLowerCase())) {
+  // Same GitHub host and repository name, another owner: the usual fork layout. A different host is another forge.
+  if (
+    upstream &&
+    headName &&
+    upstreamName === headName &&
+    upstream.host.toLowerCase() === head.host.toLowerCase() &&
+    upstream.path.toLowerCase() !== head.path.toLowerCase()
+  ) {
     return upstream;
   }
-  return ghParent(top, head);
+  return ghParent(top, head, deadline, parents);
 }
 
 async function remoteOfName(top: string, name: string) {
@@ -126,21 +147,33 @@ async function remoteOfName(top: string, name: string) {
 }
 
 /** Parent of a fork, when `gh` can say. Null when it cannot: the caller then queries the head repository. */
-async function ghParent(top: string, head: { host: string; path: string }) {
-  const result = await runTool("gh", ["repo", "view", `${head.host}/${head.path}`, "--json=parent"], top, GH_PATIENCE_MS);
+async function ghParent(top: string, head: { host: string; path: string }, deadline: number, parents: Map<string, { host: string; path: string } | null>) {
+  const key = `${head.host.toLowerCase()}/${head.path.toLowerCase()}`;
+  if (parents.has(key)) return parents.get(key) ?? null;
+  const left = remaining(deadline);
+  if (left <= 0) return null;
+  const result = await runTool("gh", ["repo", "view", `${head.host}/${head.path}`, "--json=parent"], top, left);
   if (!result || result.code !== 0) return null;
   try {
     const parent = (JSON.parse(result.stdout) as { parent?: { name?: string; owner?: { login?: string } } | null }).parent;
     const owner = parent?.owner?.login;
     const name = parent?.name;
-    return owner && name ? { host: head.host, path: `${owner}/${name}` } : null;
+    const found = owner && name ? { host: head.host, path: `${owner}/${name}` } : null;
+    parents.set(key, found);
+    return found;
   } catch {
     return null;
   }
 }
 
-async function gh(cwd: string, args: string[]): Promise<{ json: unknown } | { report: PullRequestReport }> {
-  const result = await runTool("gh", args, cwd, GH_PATIENCE_MS);
+function remaining(deadline: number): number {
+  return Math.min(GH_PATIENCE_MS, deadline - Date.now());
+}
+
+async function gh(cwd: string, args: string[], deadline: number): Promise<{ json: unknown } | { report: PullRequestReport }> {
+  const left = remaining(deadline);
+  if (left <= 0) return { report: { state: "offline" } };
+  const result = await runTool("gh", args, cwd, left);
   if (!result) return { report: { state: "no-cli" } };
   if (result.code !== 0) return { report: ghFailure(result.code, result.stderr) };
   try {
@@ -215,7 +248,11 @@ function reviewOf({ reviewDecision, latestReviews }: GhPullRequest): PullRequest
 
 const ORDER: CheckState[] = ["failed", "running", "passed", "skipped"];
 
-/** What needs attention first. Only an authoritative identity collapses two entries into one. */
+/**
+ * What needs attention first. A check run id collapses updates of that run.
+ * A re-run of the same Actions job (same run id and check name) keeps only the latest.
+ * A shared details page is not an identity: both entries stay, so a later pass cannot hide a failure.
+ */
 export function toChecks(raw: GhCheck[]): PullRequestCheck[] {
   const unique: GhCheck[] = [];
   const seen = new Map<string, number>();
@@ -227,7 +264,21 @@ export function toChecks(raw: GhCheck[]): PullRequestCheck[] {
       unique.push(check);
     } else unique[at] = laterOrWorse(unique[at]!, check);
   });
-  return unique
+  const latest: GhCheck[] = [];
+  const runs = new Map<string, number>();
+  for (const check of unique) {
+    const key = rerunKey(check);
+    if (!key) {
+      latest.push(check);
+      continue;
+    }
+    const at = runs.get(key);
+    if (at === undefined) {
+      runs.set(key, latest.length);
+      latest.push(check);
+    } else latest[at] = laterOrWorse(latest[at]!, check);
+  }
+  return latest
     .map((check): PullRequestCheck => {
       const from = time(check.startedAt);
       const to = time(check.completedAt);
@@ -243,16 +294,29 @@ export function toChecks(raw: GhCheck[]): PullRequestCheck[] {
     .sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state));
 }
 
-/** Check run id, workflow run and attempt, or a page of one named check. Null when none of those is known. */
+/** Check run id, or a workflow run and attempt. A details page is not an identity: integrations reuse it. */
 function checkIdentity(check: GhCheck): string | null {
   const id = check.databaseId ?? check.checkRunId ?? check.id;
   if (id !== undefined && id !== "") return `id:${id}`;
   if (check.workflowRunId !== undefined && check.workflowRunId !== "") {
     return `run:${check.workflowRunId}:${check.runAttempt ?? ""}:${check.workflowName ?? ""}\0${check.name ?? check.context ?? ""}`;
   }
-  const url = webUrl(check.detailsUrl ?? check.targetUrl);
-  if (!url) return null;
-  return `url:${url}\0${check.workflowName ?? ""}\0${check.name ?? check.context ?? ""}`;
+  return null;
+}
+
+/**
+ * A re-run of the same check: same status context, or the same Actions run and check name.
+ * Distinct jobs that only share a display name keep their own entries.
+ */
+function rerunKey(check: GhCheck): string | null {
+  if (check.context) return `ctx:${check.context}`;
+  const run = check.workflowRunId ?? actionsRunId(check.detailsUrl ?? check.targetUrl);
+  if (run === undefined || run === null || run === "") return null;
+  return `wf:${run}\0${check.workflowName ?? ""}\0${check.name ?? ""}`;
+}
+
+function actionsRunId(url: string | undefined): string | null {
+  return url ? /\/actions\/runs\/(\d+)/i.exec(url)?.[1] ?? null : null;
 }
 
 /** Same identity: a strictly later start is the same run updated; otherwise keep the worse verdict. */

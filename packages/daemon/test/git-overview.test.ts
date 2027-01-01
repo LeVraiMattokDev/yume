@@ -124,15 +124,17 @@ describe("parsing", () => {
     expect(toChecks([{ workflowName: "CI", name: "test" }, { workflowName: "Nightly", name: "test" }])).toHaveLength(2);
   });
 
-  it("keeps same-name checks that share a page and a start time, unless an id says they are one run", () => {
+  it("keeps same-name checks that share a page, even when a later one passed", () => {
     const same = {
-      workflowName: "CI", name: "test", status: "COMPLETED", detailsUrl: "https://github.com/acme/app/runs/1",
-      startedAt: "2026-12-31T10:00:00Z", completedAt: "2026-12-31T10:01:00Z",
+      workflowName: "CI", name: "test", status: "COMPLETED", detailsUrl: "https://ci.example/job",
     };
-    expect(toChecks([{ ...same, conclusion: "FAILURE" }, { ...same, conclusion: "SUCCESS" }]).map((c) => c.state)).toEqual(["failed"]);
     expect(toChecks([
-      { ...same, conclusion: "FAILURE", databaseId: 1 },
-      { ...same, conclusion: "SUCCESS", databaseId: 2 },
+      { ...same, conclusion: "FAILURE", startedAt: "2026-12-31T10:00:00Z", completedAt: "2026-12-31T10:01:00Z" },
+      { ...same, conclusion: "SUCCESS", startedAt: "2026-12-31T11:00:00Z", completedAt: "2026-12-31T11:01:00Z" },
+    ]).map((c) => c.state)).toEqual(["failed", "passed"]);
+    expect(toChecks([
+      { ...same, conclusion: "FAILURE", databaseId: 1, startedAt: "2026-12-31T10:00:00Z", completedAt: "2026-12-31T10:01:00Z" },
+      { ...same, conclusion: "SUCCESS", databaseId: 2, startedAt: "2026-12-31T10:00:00Z", completedAt: "2026-12-31T10:01:00Z" },
     ])).toHaveLength(2);
   });
 
@@ -153,6 +155,14 @@ describe("parsing", () => {
       { workflowName: "Mobile", name: "Android", status: "COMPLETED", conclusion: "SUCCESS", detailsUrl: "https://github.com/example/yume/actions/runs/7", startedAt: "2026-12-31T10:00:00Z", completedAt: "2026-12-31T10:07:00Z" },
     ]);
     expect(shared.map((c) => [c.name, c.state])).toEqual([["Windows", "failed"], ["Android", "passed"]]);
+  });
+
+  it("keeps only the latest re-run of the same check", () => {
+    const checks = toChecks([
+      { workflowName: "CI", name: "test", status: "COMPLETED", conclusion: "FAILURE", detailsUrl: "https://github.com/acme/app/actions/runs/10/job/1", startedAt: "2026-12-31T10:00:00Z", completedAt: "2026-12-31T10:01:00Z" },
+      { workflowName: "CI", name: "test", status: "COMPLETED", conclusion: "SUCCESS", detailsUrl: "https://github.com/acme/app/actions/runs/10/job/2", startedAt: "2026-12-31T11:00:00Z", completedAt: "2026-12-31T11:01:00Z" },
+    ]);
+    expect(checks).toEqual([{ name: "test", group: "CI", state: "passed", url: "https://github.com/acme/app/actions/runs/10/job/2", durationMs: 60_000 }]);
   });
 
   it("tells why gh has no answer", () => {
@@ -180,17 +190,21 @@ describe("over the WebSocket", () => {
   const pullRequest = (t: Thread, refresh = true) => client.call("git.pullRequestStatus", { threadId: t.id, refresh });
 
   /** A `gh` that notes what it is asked and answers what the test says. */
-  const fakeGh = (list: object[] | null, view: object = answer, fail?: { code: number; stderr: string }, parent: object | null = null) => {
-    write(bin, "answers.json", JSON.stringify({ list, view, fail, parent }));
+  const fakeGh = (list: object[] | null, view: object = answer, fail?: { code: number; stderr: string }, parent: object | null = null, lists?: Record<string, object[]>) => {
+    write(bin, "answers.json", JSON.stringify({ list, view, fail, parent, lists }));
     write(bin, "asked.txt", "");
     write(bin, "gh.mjs", `
       import { appendFileSync, readFileSync } from "node:fs";
       const args = process.argv.slice(2);
-      const { list, view, fail, parent } = JSON.parse(readFileSync(new URL("answers.json", import.meta.url), "utf8"));
+      const { list, view, fail, parent, lists } = JSON.parse(readFileSync(new URL("answers.json", import.meta.url), "utf8"));
       appendFileSync(new URL("asked.txt", import.meta.url), JSON.stringify(args) + "\\n");
       if (fail) { process.stderr.write(fail.stderr); process.exit(fail.code); }
       if (args[0] === "repo") { process.stdout.write(JSON.stringify({ parent })); process.exit(0); }
-      process.stdout.write(JSON.stringify(args[1] === "list" ? list : view));
+      const head = args.find((arg) => arg.startsWith("--head="))?.slice("--head=".length) ?? "";
+      if (head.includes(":")) { process.stderr.write('invalid argument: "<owner>:<branch>" syntax not supported'); process.exit(1); }
+      const repo = args.find((arg) => arg.startsWith("--repo="))?.slice("--repo=".length) ?? "";
+      const chosen = lists?.[repo] ?? list;
+      process.stdout.write(JSON.stringify(args[1] === "list" ? chosen : view));
     `);
     if (windows) write(bin, "gh.cmd", `@"${process.execPath}" "%~dp0gh.mjs" %*\r\n`);
     else writeFileSync(join(bin, "gh"), `#!/bin/sh\nexec "${process.execPath}" "${bin}/gh.mjs" "$@"\n`, { mode: 0o755 });
@@ -382,6 +396,38 @@ describe("over the WebSocket", () => {
     expect(asked().find((args) => args[0] === "pr" && args[1] === "view")).toContain("--repo=github.com/acme/other");
   });
 
+  it("asks the fork parent only once, including when the repository is not a fork", async () => {
+    const t = await thread("root");
+    run(repo, "remote", "add", "origin", "https://github.com/acme/app.git");
+    run(repo, "switch", "-qc", "topic");
+    fakeGh([{ number: 42, state: "OPEN", headRepositoryOwner: { login: "acme" }, headRepository: { name: "app", nameWithOwner: "acme/app" } }]);
+    expect(await pullRequest(t)).toMatchObject({ state: "found", pullRequest: { number: 42 } });
+    expect(asked().filter((args) => args[0] === "repo")).toHaveLength(1);
+    expect(await pullRequest(t, true)).toMatchObject({ state: "found", pullRequest: { number: 42 } });
+    expect(asked().filter((args) => args[0] === "repo")).toHaveLength(1);
+  });
+
+  it("ignores an upstream remote on another host, and falls back to the head repository", async () => {
+    const t = await thread("root");
+    run(repo, "remote", "add", "origin", "https://github.com/me/app.git");
+    run(repo, "remote", "add", "upstream", "https://gitlab.com/acme/app.git");
+    run(repo, "switch", "-qc", "topic");
+    fakeGh([{ number: 42, state: "OPEN", headRepositoryOwner: { login: "me" }, headRepository: { name: "app", nameWithOwner: "me/app" } }]);
+    expect(await pullRequest(t)).toMatchObject({ state: "found", pullRequest: { number: 42 } });
+    expect(asked().find((args) => args[1] === "list")).toContain("--repo=github.com/me/app");
+
+    run(repo, "remote", "set-url", "upstream", "https://github.com/acme/app.git");
+    fakeGh(null, answer, undefined, null, {
+      "github.com/acme/app": [{ number: 7, state: "OPEN", headRepositoryOwner: { login: "other" }, headRepository: { name: "app", nameWithOwner: "other/app" } }],
+      "github.com/me/app": [{ number: 42, state: "OPEN", headRepositoryOwner: { login: "me" }, headRepository: { name: "app", nameWithOwner: "me/app" } }],
+    });
+    expect(await pullRequest(t, true)).toMatchObject({ state: "found", pullRequest: { number: 42 } });
+    expect(asked().filter((args) => args[1] === "list").map((args) => args.find((arg) => arg.startsWith("--repo=")))).toEqual([
+      "--repo=github.com/acme/app",
+      "--repo=github.com/me/app",
+    ]);
+  });
+
   it("lets two windows share one GitHub read", async () => {
     const t = await thread("root");
     run(repo, "remote", "add", "origin", "https://github.com/acme/app.git");
@@ -474,8 +520,10 @@ describe("over the WebSocket", () => {
     run(repo, "switch", "-qc", "topic");
     fakeGh([{ number: 42, state: "OPEN", headRepositoryOwner: { login: "me" }, headRepository: { name: "app", nameWithOwner: "me/app" } }]);
     expect(await pullRequest(t)).toMatchObject({ state: "found", pullRequest: { number: 42 } });
-    expect(asked().some((args) => args.includes("--repo=github.com/acme/app"))).toBe(true);
-    expect(asked().find((args) => args[1] === "list")).toContain("--head=me:topic");
+    expect(asked().find((args) => args[0] === "pr" && args[1] === "list")).toEqual([
+      "pr", "list", "--repo=github.com/acme/app", "--head=topic", "--state=all", "--limit=30",
+      "--json=number,state,headRepositoryOwner,headRepository",
+    ]);
   });
 
   it("uses the push URL as the head repository when fetch and push differ", async () => {
@@ -485,8 +533,10 @@ describe("over the WebSocket", () => {
     run(repo, "switch", "-qc", "topic");
     fakeGh([{ number: 42, state: "OPEN", headRepositoryOwner: { login: "me" }, headRepository: { name: "app", nameWithOwner: "me/app" } }]);
     expect(await pullRequest(t)).toMatchObject({ state: "found", pullRequest: { number: 42 } });
-    expect(asked().find((args) => args[1] === "list")).toContain("--repo=github.com/acme/app");
-    expect(asked().find((args) => args[1] === "list")).toContain("--head=me:topic");
+    expect(asked().find((args) => args[0] === "pr" && args[1] === "list")).toEqual([
+      "pr", "list", "--repo=github.com/acme/app", "--head=topic", "--state=all", "--limit=30",
+      "--json=number,state,headRepositoryOwner,headRepository",
+    ]);
   });
 
   it.skipIf(windows)("degrades without the GitHub CLI", async () => {
