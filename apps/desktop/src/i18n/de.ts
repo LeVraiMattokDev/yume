@@ -911,6 +911,8 @@ export const de: Messages = {
     agent: "Agent",
     auto: "Auto",
     defaultEffortHint: "Nächstliegende Stufe je Modell",
+    crossProvider: "Alle Agenten nutzen",
+    crossProviderHint: "Sagt Agenten, dass sie jeden aktivierten Anbieter nutzen dürfen. Eine Vorgabe, keine Sperre.",
     shareContext: "Kontext beim Wechsel teilen",
     shareContextHint: "Ein neuer Agent erhält den bisherigen Verlauf",
     replySuggestions: "Antworten vorschlagen",
@@ -1341,6 +1343,7 @@ export const de: Messages = {
     deleteTitle: "Diese Threads löschen?",
     deleteNote: "Ihre Worktrees und Branches verschwinden mit ihnen, ebenso alle anderen Git-Repositorys in diesen Ordnern. Was nie gemergt oder gepusht wurde, ist verloren.",
   },
+  agentNote: { show: "Was der Agent erfährt", off: "In den Einstellungen aus", none: "Dieser Agent erhält keinen Hinweis", failed: "Der Hinweis konnte nicht geladen werden." },
   subagents: {
     state: { waiting: "Wartet", running: "Läuft", done: "Fertig", failed: "Fehlgeschlagen", archived: "Archiviert" },
     count: (n, running) => `${n === 1 ? "1 Sub-Agent" : `${n} Sub-Agenten`}${running ? `, ${running} aktiv` : ""}`,

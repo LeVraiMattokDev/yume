@@ -450,6 +450,17 @@ export async function runCodexAppServerTurn(ctx: TurnContext, opts: CodexAppServ
     });
     conn.notify("initialized", {});
 
+    // Developer instructions of this thread replace the user's own: theirs are read and kept in front.
+    let developer: string | undefined;
+    if (ctx.instructions) {
+      try {
+        const own: unknown = (await conn.request<Json>("config/read", { cwd: ctx.cwd })).config?.developer_instructions;
+        developer = [typeof own === "string" ? own : "", ctx.instructions].filter(Boolean).join("\n\n");
+      } catch {
+        // Unknown: the note goes with the prompt, and theirs stay.
+      }
+    }
+
     const threadParams = {
       cwd: ctx.cwd,
       ...(ctx.textOnly ? { ephemeral: true } : {}),
@@ -457,6 +468,7 @@ export async function runCodexAppServerTurn(ctx: TurnContext, opts: CodexAppServ
       sandbox,
       config: { ...codexMcpConfig(ctx), ...(ctx.confined ? { ...CODEX_CONFINED, ...(await ownServersOff(conn, ctx.cwd)) } : {}) },
       ...(ctx.model ? { model: ctx.model } : {}),
+      ...(developer ? { developerInstructions: developer } : {}),
     };
     let thread: Json | null = null;
     if (ctx.sessionId) {
@@ -482,7 +494,7 @@ export async function runCodexAppServerTurn(ctx: TurnContext, opts: CodexAppServ
     } else {
       const isImage = (a: { isImage: boolean }) => a.isImage;
       // Resume failed or nothing to resume: the new Codex thread gets the earlier conversation.
-      const prompt = withContext(ctx, threadId !== ctx.sessionId, false);
+      const prompt = withContext(ctx, threadId !== ctx.sessionId, false, Boolean(developer));
       const input = [
         { type: "text", text: promptWithAttachments(prompt, ctx.attachments, isImage), text_elements: [] },
         ...ctx.attachments.filter(isImage).map((a) => ({ type: "localImage", path: a.path })),

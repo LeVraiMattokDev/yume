@@ -110,6 +110,27 @@ Other notes:
 - Antigravity (ACP) and Codex (app-server) are tested against the real CLIs: approval, denial, resume, Yume's MCP server, interrupt. Gemini CLI and Cursor Agent use the same ACP client, covered by a fake ACP agent; they have not yet been run for real on the development machine.
 - "Dream (demo)" provider: simulates reads, commands, edits, approvals and compactions to work on the UI without any quota. In a worktree thread it really writes files, differently for each of its models, so there is something to compare and merge. Only with `--mock` (or `YUME_ENABLE_MOCK=1`): the app never lists it.
 
+## The note about other providers
+
+Left alone, an agent asked for sub-agents stays with the models of its own lab. `src/agent-note.ts` writes a short note, sent with every thread: the user's restrictions aside, it may use every provider, and it starts a thread on another one with `create_thread`, `wait_for_thread` and `read_thread`. It lists the ready, enabled providers from the same registry as `list_providers`, at most six model ids each.
+
+| Agent | Where the note goes |
+| --- | --- |
+| Claude Code | `--append-system-prompt` |
+| Codex app-server | `developerInstructions` of the thread, after the user's own `developer_instructions` |
+| Codex headless, Gemini CLI, Cursor Agent, Antigravity, Mistral Vibe | before the first message of a session |
+
+A session gets a changed note with its next message, and again after a compaction or a turn that failed or was stopped (`AgentSession.note` keeps a hash of the last one a turn delivered to the end). Claude Code records its system prompt once per conversation and reuses it on resume, so a change cannot rely on that channel. There is no note for a Baku, before a slash command, or for an agent that cannot reach Yume's tools, such as an ACP agent that takes no HTTP MCP server. That one is only known in its session, so **What the agent is told** stops showing a note after its first turn.
+
+**Restrictions and cost limits**, strongest first:
+
+1. What the user says: in a message or in project instructions (`AGENTS.md`, `CLAUDE.md`). The note itself says these always win.
+2. Disabled providers (Settings): never listed.
+3. Model rules, `Settings.modelRules`: `{ providerId, allow }`, where only models whose id or label contains one of `allow` are listed, and an empty `allow` rules the provider out. The note names the rules that matter (enabled providers that are ready or still checking, and the thread's own) under "Limits, which override this note", in a restricted note too, for the exception the user may ask for. The default is `[{ "providerId": "cursor", "allow": ["grok", "composer"] }]`: Cursor bills other labs' models on top of its plan. Change them with `settings.update`; there is no screen for them.
+4. **Use all agents** off, globally (`Settings.crossProvider`) or for one thread (`Thread.crossProvider`, `threads.update`). Either one off is enough: the note then keeps the agent on its own provider. A sub-thread inherits its parent's flag.
+
+All of this guides the agent and **enforces nothing**: `create_thread` accepts every provider Yume knows, disabled ones included, and any model, whatever the settings, the rules or the restriction say. Provider and model names come from the CLIs and their config files; Yume filters them heuristically to model-id shapes and drops common token prefixes, file-like paths, sensitive names and obvious instruction words, then marks the list as data rather than instructions. Heuristic filtering cannot guarantee that an unusual secret or hostile hyphenated identifier never slips through. Nothing else of a provider (command, paths, errors, account) is read.
+
 ## Approvals
 
 Every request goes through `TurnRunner.requestApproval()`, which adds a card to the current message and waits for `approvals.respond` (UI) or `respond_approval` (MCP). Claude Code asks Yume's MCP server through the `approval_prompt` tool (the call carries the `x-yume-thread` header). Its requests expire after a day (`APPROVAL_MS`). Claude Code drops a call that stays silent for five minutes, so Yume declares its server with a `timeout` a minute longer than that (`YUME_TIMEOUT_MS`); `test/approval-wait.test.ts` checks it with the real CLI and a fake model, on request (`YUME_APPROVAL_WAIT`). Codex and ACP agents send their own JSON-RPC requests. If the turn is interrupted, pending requests are denied as expired, and one that comes later is denied without a card. "Allow for this thread" (`remember`) keeps the tool in the settings of the thread: its next requests go through without a card, until the permissions menu, which lists them (`approvals.allowed`), takes them back (`approvals.askAgain`).

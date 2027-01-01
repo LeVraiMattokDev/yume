@@ -6,11 +6,12 @@ import { toolTitle } from "../lib/requests.ts";
 import { attempt, call, useApp } from "../state/store.ts";
 import { IconCheck, IconShield } from "./icons.tsx";
 import { Popover } from "./Popover.tsx";
+import { AgentNote, ThreadAgents } from "./ThreadAgents.tsx";
 
 /** Labels and hints live in i18n: `t.modes[id]`. */
 export const MODES: ExecutionMode[] = ["approval-required", "auto-accept-edits", "full-access"];
 
-/** Execution mode chip, next to the agent picker. With a `threadId`, its menu also takes back what was allowed for the whole thread. */
+/** Execution mode chip, next to the agent picker. With a `threadId`, its menu also takes back what was allowed for the whole thread, and says which providers its agent may use. */
 export function ModeSelect({
   threadId,
   value,
@@ -35,6 +36,8 @@ export function ModeSelect({
     if (!disabled) setOpen(true);
   }, [openRequest, disabled]);
   const [allowed, setAllowed] = useState<string[]>([]);
+  /** Thread whose note is open: it stays with it when another one is shown. */
+  const [noteOf, setNoteOf] = useState<string | null>(null);
   const connected = useApp((s) => s.connection.state === "open");
   // An answer may have added one, on this device or another.
   const asking = useApp((s) => s.approvals.filter((a) => a.threadId === threadId).length);
@@ -112,7 +115,17 @@ export function ModeSelect({
             <p className="line-clamp-2 pr-2 text-sm wrap-anywhere">{allowed.map((name) => toolTitle(name, t)).join(", ")}</p>
           </div>
         )}
+        {threadId && (
+          <ThreadAgents
+            threadId={threadId}
+            onShowNote={() => {
+              setOpen(false);
+              setNoteOf(threadId);
+            }}
+          />
+        )}
       </Popover>
+      {noteOf && noteOf === threadId && <AgentNote threadId={noteOf} onClose={() => setNoteOf(null)} />}
     </>
   );
 }

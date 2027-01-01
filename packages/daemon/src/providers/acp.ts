@@ -470,6 +470,7 @@ export async function runAcpTurn(ctx: TurnContext, opts: AcpTurnOptions): Promis
     const imageSupport = Boolean((caps.promptCapabilities as Json | undefined)?.image);
     const sessionCaps = (caps.sessionCapabilities ?? {}) as Json;
     const mcpServers = acpMcpServers(ctx.mcpServers, ctx.yumeMcp, httpMcp);
+    if (ctx.yumeMcp) ctx.yumeTools?.(httpMcp);
 
     // Session: resume if possible, otherwise a new one.
     if (ctx.sessionId && !waiting) {
@@ -531,7 +532,8 @@ export async function runAcpTurn(ctx: TurnContext, opts: AcpTurnOptions): Promis
 
     if (ctx.signal.aborted) return;
     // Resume failed or nothing to resume: the new session gets the earlier conversation.
-    const prompt = withContext(ctx, fresh, false);
+    // Without Yume's server, the note would name tools the agent does not have.
+    const prompt = withContext(httpMcp ? ctx : { ...ctx, note: undefined }, fresh, false);
     reusable = false;
     const result = await conn.request<Json>("session/prompt", { sessionId, prompt: promptBlocks({ ...ctx, prompt }, imageSupport) });
     promptDone = true;

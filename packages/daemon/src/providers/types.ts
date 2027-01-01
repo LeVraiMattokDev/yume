@@ -107,6 +107,15 @@ export interface TurnContext {
    * `fresh`: the agent starts a new session (none to resume, or resume failed). Absent in tests.
    */
   context?: (fresh: boolean) => SharedContext | null;
+  /** Yume's note about the other providers (agent-note.ts), for an adapter with a system or developer prompt. */
+  instructions?: string | null;
+  /**
+   * The same note as a prompt prefix, when the session does not have it, asked through `withContext`.
+   * `carried`: the new session just got it in its system or developer prompt.
+   */
+  note?: (fresh: boolean, carried: boolean) => string | null;
+  /** From an adapter that only learns in the session whether its agent takes Yume's MCP server. */
+  yumeTools?: (reached: boolean) => void;
   /** Baku: what its agent must be told about itself before this prompt, if it does not know it yet. */
   brief?: (fresh: boolean) => string | null;
   /**
@@ -175,15 +184,17 @@ export interface SharedContext {
  * The prompt with the earlier conversation in front, when this agent has not seen it.
  * `argv`: the prompt goes on the command line, so only its short form fits.
  * A slash command is sent alone: a prefix would stop the CLI from reading it as a command. A Baku has none.
+ * `carried`: this adapter put `instructions` in the system or developer prompt.
  */
-export function withContext(ctx: TurnContext, fresh: boolean, argv: boolean): string {
+export function withContext(ctx: TurnContext, fresh: boolean, argv: boolean, carried = false): string {
   if (!ctx.confined && ctx.prompt.trimStart().startsWith("/")) return ctx.prompt;
+  const note = ctx.note?.(fresh, carried) ?? "";
   const prompt = `${ctx.brief?.(fresh) ?? ""}${ctx.prompt}`;
   const shared = ctx.context?.(fresh);
-  if (!shared) return prompt;
+  if (!shared) return note + prompt;
   ctx.emit({ type: "context", part: shared.part });
-  if (!shared.text) return prompt;
-  return `${argv ? shared.tail : shared.text}${prompt}`;
+  if (!shared.text) return note + prompt;
+  return `${note}${argv ? shared.tail : shared.text}${prompt}`;
 }
 
 /** Prompt text extended with the attachments the CLI cannot receive natively. */

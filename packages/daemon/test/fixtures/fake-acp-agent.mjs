@@ -86,7 +86,7 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
     case "initialize":
       return reply({
         protocolVersion: 1,
-        agentCapabilities: { loadSession: false, promptCapabilities: { image: true }, sessionCapabilities: { resume: {} }, mcpCapabilities: { http: true } },
+        agentCapabilities: { loadSession: false, promptCapabilities: { image: true }, sessionCapabilities: { resume: {} }, mcpCapabilities: { http: !process.env.FAKE_ACP_NO_HTTP } },
         agentInfo: { name: "Fake agent", version: "1.0.0" },
       });
     case "session/new": {

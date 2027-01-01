@@ -32,7 +32,8 @@ describe("a clone in a worktree, whose remote does not answer well", () => {
       run(made, "commit", "--quiet", "--allow-empty", "-m", "init");
     }
     worktree = await createWorktree({ repo, root: join(dir, "worktrees"), projectName: "p", threadId: "thr_abcdef", title: "work" });
-  });
+    // Many git processes: on a loaded machine they pass the 10 s a hook gets by default.
+  }, 60_000);
   afterEach(() => {
     vi.mocked(processes.spawnCommand).mockReset();
     rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
@@ -91,9 +92,12 @@ describe("a clone in a worktree, whose remote does not answer well", () => {
   describe("over the network", () => {
     let server: Server;
     let url: string;
+    const sockets = new Set<Socket>();
     beforeEach(async () => {
       // The git protocol: the client names the repository, then talks to upload-pack.
       server = createServer((socket) => {
+        sockets.add(socket);
+        socket.on("close", () => sockets.delete(socket));
         socket.on("error", () => {});
         socket.once("data", () => {
           const git = spawn("git", ["upload-pack", library], { stdio: ["pipe", "pipe", "ignore"] });
@@ -105,7 +109,10 @@ describe("a clone in a worktree, whose remote does not answer well", () => {
       await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
       url = `git://127.0.0.1:${(server.address() as AddressInfo).port}/library`;
     });
-    afterEach(() => new Promise((done) => server.close(done)));
+    afterEach(async () => {
+      for (const socket of sockets) socket.destroy();
+      await new Promise((done) => server.close(done));
+    });
 
     it.each([
       ["deletes", () => run(library, "branch", "--quiet", "-D", "mine")],
@@ -174,6 +181,7 @@ describe("a clone in a worktree, whose remote does not answer well", () => {
       expect(sockets.size).toBe(asked);
       for (const name of names) run(join(worktree.path, name), "remote", "set-url", "origin", library);
       await refuseNestedWork(repo, worktree);
-    });
+      // 12 clones and three looks: the limit of the repo is too close on a loaded machine.
+    }, 60_000);
   });
 });

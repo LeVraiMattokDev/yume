@@ -168,6 +168,8 @@ export class ThreadService {
         worktree,
         parentThreadId: input.parentThreadId ?? null,
         bakuId: input.baku?.id,
+        // A sub-thread stays as restricted as its parent.
+        crossProvider: this.parentForCreation(input.parentThreadId)?.crossProvider !== false,
       });
     } catch (err) {
       // Nothing references the new worktree: no folder or branch left behind.

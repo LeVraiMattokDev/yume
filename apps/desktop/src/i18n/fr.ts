@@ -910,6 +910,8 @@ export const fr: Messages = {
     agent: "Agent",
     auto: "Auto",
     defaultEffortHint: "Niveau le plus proche selon le modèle",
+    crossProvider: "Utiliser tous les agents",
+    crossProviderHint: "Indique aux agents que tout fournisseur activé leur est ouvert. C’est une consigne, pas un blocage.",
     shareContext: "Partager le contexte",
     shareContextHint: "Un nouvel agent reçoit la conversation",
     replySuggestions: "Suggérer des réponses",
@@ -1345,6 +1347,7 @@ export const fr: Messages = {
     deleteTitle: "Supprimer ces fils\u00a0?",
     deleteNote: "Leurs worktrees et leurs branches partent avec eux, tout comme les autres dépôts git que contiennent ces dossiers. Ce qui n'a jamais été fusionné ou poussé est perdu.",
   },
+  agentNote: { show: "Ce que l’agent reçoit", off: "Désactivé dans les réglages", none: "Cet agent ne reçoit aucune note", failed: "Impossible de charger la note." },
   subagents: {
     state: { waiting: "En attente", running: "En cours", done: "Terminé", failed: "Échec", archived: "Archivé" },
     count: (n, running) => `${n === 1 ? "1 sous-agent" : `${n} sous-agents`}${running ? `, ${running} en cours` : ""}`,

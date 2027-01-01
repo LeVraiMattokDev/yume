@@ -121,6 +121,7 @@ export class Store {
     worktree: ThreadWorktree | null;
     parentThreadId: string | null;
     bakuId?: string;
+    crossProvider?: boolean;
   }): Thread {
     const now = Date.now();
     const thread: Thread = {
@@ -132,6 +133,7 @@ export class Store {
       status: "idle",
       mode: input.mode,
       effort: input.effort,
+      crossProvider: input.crossProvider ?? true,
       cwd: input.cwd,
       worktree: input.worktree,
       parentThreadId: input.parentThreadId,

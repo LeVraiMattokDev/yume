@@ -705,6 +705,17 @@ const thread = (page, title) => page.getByRole("navigation").getByRole("button",
   await page.context().close();
 }
 
+// 64. The note a thread's agent is told about the other providers, from its permissions menu
+{
+  const page = await open();
+  await thread(page, "WebSocket reconnect");
+  await page.getByTitle(/^Permissions:/).click();
+  await page.getByRole("button", { name: "What the agent is told" }).click();
+  await page.getByRole("dialog", { name: "What the agent is told" }).getByText("<yume_note>").waitFor();
+  await shot(page, "64-agent-note");
+  await page.context().close();
+}
+
 // 57-58. A suggested follow-up is only a draft, on desktop and phone.
 {
   const page = await open();

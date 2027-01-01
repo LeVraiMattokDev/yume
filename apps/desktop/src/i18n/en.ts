@@ -866,6 +866,8 @@ export const en = {
     agent: "Agent",
     auto: "Auto",
     defaultEffortHint: "Closest level per model",
+    crossProvider: "Use all agents",
+    crossProviderHint: "Tells agents they may use any enabled provider. This is guidance only.",
     shareContext: "Share context on switch",
     shareContextHint: "A new agent gets the conversation so far",
     replySuggestions: "Suggest replies",
@@ -1295,6 +1297,7 @@ export const en = {
     deleteTitle: "Delete these threads?",
     deleteNote: "Their worktrees and their branches go with them, and so does any other git repository in those folders. What was never merged or pushed is lost.",
   },
+  agentNote: { show: "What the agent is told", off: "Off in Settings", none: "This agent gets no note", failed: "Could not load the note." },
   subagents: {
     state: { waiting: "Waiting", running: "Running", done: "Done", failed: "Failed", archived: "Archived" },
     count: (n: number, running: number) => `${n === 1 ? "1 sub-agent" : `${n} sub-agents`}${running ? `, ${running} running` : ""}`,

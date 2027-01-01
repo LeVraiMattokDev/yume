@@ -1,7 +1,7 @@
 import { statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, resolve } from "node:path";
-import type { ModelOption, ProviderQuota, Settings } from "@yume/protocol";
+import { DEFAULT_MODEL_RULES, type ModelOption, type ProviderQuota, type Settings } from "@yume/protocol";
 import type { Store } from "./store.ts";
 import { RpcError } from "./turns.ts";
 
@@ -14,6 +14,8 @@ const DEFAULTS: Settings = {
   shareContext: true,
   replySuggestions: true,
   autoCompact: true,
+  crossProvider: true,
+  modelRules: DEFAULT_MODEL_RULES,
   favoriteModels: [],
   bakus: false,
   prompts: [],
@@ -74,6 +76,8 @@ export class SettingsService {
     if (patch.shareContext !== undefined) next.shareContext = patch.shareContext;
     if (patch.replySuggestions !== undefined) next.replySuggestions = patch.replySuggestions;
     if (patch.autoCompact !== undefined) next.autoCompact = patch.autoCompact;
+    if (patch.crossProvider !== undefined) next.crossProvider = patch.crossProvider;
+    if (patch.modelRules !== undefined) next.modelRules = patch.modelRules;
     if (patch.favoriteModels !== undefined) next.favoriteModels = patch.favoriteModels;
     if (patch.bakus !== undefined) next.bakus = patch.bakus;
     if (patch.prompts !== undefined) next.prompts = patch.prompts;

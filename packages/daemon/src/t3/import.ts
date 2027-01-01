@@ -139,6 +139,7 @@ export class T3ImportService {
         worktree: null,
         parentThreadId: parentId && store.getThread(parentId) ? parentId : null,
         bakuId: null,
+        crossProvider: true,
         archivedAt: t3.archivedAt,
         providerSessionId: sessionId,
         sessions: sessionId ? { [providerId]: { sessionId, seenMessageId: last.id } } : null,

@@ -26,6 +26,7 @@ export const threads = sqliteTable(
     status: text("status", { enum: ["idle", "running", "compacting", "error"] }).notNull().default("idle"),
     mode: text("mode").$type<ExecutionMode>().notNull().default("auto-accept-edits"),
     effort: text("effort"),
+    crossProvider: integer("cross_provider", { mode: "boolean" }).notNull().default(true),
     cwd: text("cwd").notNull().default(""),
     worktree: text("worktree", { mode: "json" }).$type<ThreadWorktree | null>(),
     parentThreadId: text("parent_thread_id"),

@@ -153,8 +153,11 @@ export const rpcParamSchemas = {
     model: z.string().nullable().optional(),
     mode: mode.optional(),
     effort: effort.optional(),
+    crossProvider: z.boolean().optional(),
     archived: z.boolean().optional(),
   }),
+  /** The note about the other providers that the thread's next turn goes with; null: none. */
+  "threads.agentNote": z.object({ threadId: id }),
   /** Settle: archives the thread and, if requested, removes its worktree (the branch is kept). */
   "threads.settle": z.object({ threadId: id, removeWorktree: z.boolean().default(false) }),
   "threads.delete": z.object({ threadId: id }),
@@ -339,6 +342,8 @@ export const rpcParamSchemas = {
     shareContext: z.boolean().optional(),
     replySuggestions: z.boolean().optional(),
     autoCompact: z.boolean().optional(),
+    crossProvider: z.boolean().optional(),
+    modelRules: z.array(z.object({ providerId: z.string().min(1).max(64), allow: z.array(z.string().trim().min(1).max(64)).max(32) })).max(32).optional(),
     favoriteModels: z.array(z.object({ providerId: z.string().min(1).max(64), model: z.string().max(200) })).max(100).optional(),
     bakus: z.boolean().optional(),
     prompts: z.array(z.object({ id, name: z.string().trim().min(1).max(PROMPT_NAME_MAX), text: z.string().min(1).max(PROMPT_TEXT_MAX) })).max(100).optional(),
@@ -478,6 +483,7 @@ export interface RpcResults {
   "threads.list": Thread[];
   "threads.create": Thread;
   "threads.update": Thread;
+  "threads.agentNote": { text: string | null };
   "threads.settle": Thread;
   /** `left`: folders that stay on the disk, as Yume could not tell that they are the thread's, and the branch that stays with them. */
   "threads.delete": { ok: true; left?: string[] };
