@@ -1,9 +1,10 @@
 import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, hostname, platform } from "node:os";
+import { hostname, platform } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
+import { daemonDataDir } from "./paths.ts";
 
 export interface DaemonConfig {
   host: string;
@@ -63,7 +64,7 @@ export function loadConfig(argv = process.argv.slice(2), env = process.env): Dae
   const remote = Boolean(values.remote) || env.YUME_MODE === "remote";
   const host = (values.host as string | undefined) ?? env.YUME_HOST ?? (remote ? "0.0.0.0" : "127.0.0.1");
   const port = Number((values.port as string | undefined) ?? env.YUME_PORT ?? DEFAULT_PORT);
-  const dataDir = resolve((values["data-dir"] as string | undefined) ?? env.YUME_DATA_DIR ?? join(homedir(), ".yume"));
+  const dataDir = resolve((values["data-dir"] as string | undefined) ?? daemonDataDir(env));
   mkdirSync(dataDir, { recursive: true });
 
   const token = env.YUME_TOKEN?.trim() || loadOrCreateToken(dataDir);

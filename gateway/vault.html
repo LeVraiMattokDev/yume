@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Yume local vault</title>
+  <style>
+    :root { color-scheme: light; }
+    body {
+      margin: 0;
+      font: 15px/1.4 "Onest", "Segoe UI", sans-serif;
+      background: #e8f1fb;
+      color: #1b2a4a;
+    }
+    main {
+      max-width: 470px;
+      margin: 24px auto;
+      padding: 18px 22px 22px;
+      background: #f4f8fd;
+      border: 1px solid #c5d4ea;
+      border-radius: 12px;
+    }
+    h1 { margin: 0 0 8px; font-size: 22px; }
+    p { margin: 0 0 12px; }
+    label { display: block; margin: 10px 0 4px; }
+    input, button, select {
+      font: inherit;
+      box-sizing: border-box;
+    }
+    input[type="text"], input[type="password"], input[type="number"] {
+      width: 100%;
+      padding: 7px 8px;
+      border: 1px solid #9bb0cc;
+      border-radius: 6px;
+    }
+    .row { display: flex; gap: 8px; margin-top: 12px; }
+    button {
+      flex: 1;
+      padding: 9px 10px;
+      border: 0;
+      border-radius: 6px;
+      background: #2b62c4;
+      color: white;
+      cursor: pointer;
+    }
+    button.secondary { background: #d7e3f4; color: #1b2a4a; }
+    #list { width: 100%; height: 110px; margin-top: 10px; }
+    #status { min-height: 1.4em; margin-top: 10px; }
+    .hint { color: #3d5278; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Authorize a thread</h1>
+    <p class="hint">Use a dedicated account, separate from the agents. Leave this window open during the task.</p>
+    <label for="code">Yume thread code, valid 15 min</label>
+    <input id="code" type="text" autocomplete="off" spellcheck="false" />
+    <label for="secret">OpenAI API key</label>
+    <input id="secret" type="password" autocomplete="off" />
+    <label for="budget">Cap in USD cents</label>
+    <input id="budget" type="number" min="43" max="10000" value="100" />
+    <p class="hint">GPT-4.1 mini, text, reservation of 0.421 USD per call</p>
+    <button id="allow" type="button">Authorize this thread</button>
+    <p id="status">The proxy stays on 127.0.0.1 while this vault is open.</p>
+    <select id="list" size="5"></select>
+    <div class="row">
+      <button id="refresh" class="secondary" type="button">Refresh balances</button>
+      <button id="revoke" class="secondary" type="button">Revoke selection</button>
+    </div>
+  </main>
+  <script>
+    /*YUME_VAULT_TOKEN*/
+    const token = window.__YUME_VAULT_TOKEN || "";
+    const status = document.getElementById("status");
+    const list = document.getElementById("list");
+    const secret = document.getElementById("secret");
+    const stopped = "The vault proxy stopped responding. Restart the vault and verify your grants before continuing.";
+    function disableAdmin() {
+      for (const id of ["allow", "refresh", "revoke", "code", "secret", "budget"]) {
+        const el = document.getElementById(id);
+        if (el) el.disabled = true;
+      }
+    }
+    async function api(payload) {
+      const response = await fetch("/api", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-yume-vault-token": token },
+        body: JSON.stringify(payload),
+      });
+      const data = await response.json();
+      if (response.status === 503) {
+        disableAdmin();
+        throw new Error(data.error || stopped);
+      }
+      if (!response.ok || !data.ok) throw new Error("denied");
+      return data.grants || [];
+    }
+    function show(grants) {
+      list.innerHTML = "";
+      for (const grant of grants) {
+        const end = new Date(grant.expires).toLocaleTimeString();
+        const option = document.createElement("option");
+        option.value = grant.id;
+        option.textContent = grant.task + " · " + (grant.remaining / 10000000) + " USD · end " + end;
+        list.appendChild(option);
+      }
+      if (list.options.length) list.selectedIndex = 0;
+    }
+    async function refresh() {
+      show(await api({ action: "/list" }));
+    }
+    document.getElementById("allow").onclick = async () => {
+      try {
+        await api({
+          action: "/grant",
+          code: document.getElementById("code").value.trim(),
+          key: secret.value.trim(),
+          cents: Number(document.getElementById("budget").value),
+        });
+        document.getElementById("code").value = "";
+        await refresh();
+        status.textContent = "Grant created. The proxy stays active.";
+      } catch (err) {
+        status.textContent = err && err.message === stopped ? stopped : "Refused. Check the code, its lifetime and the key.";
+      } finally {
+        secret.value = "";
+      }
+    };
+    document.getElementById("refresh").onclick = async () => {
+      try {
+        await refresh();
+        status.textContent = "Balances refreshed.";
+      } catch (err) {
+        status.textContent = err && err.message === stopped ? stopped : "Proxy unavailable.";
+      }
+    };
+    document.getElementById("revoke").onclick = async () => {
+      if (!list.value) return;
+      try {
+        await api({ action: "/revoke", id: list.value });
+        await refresh();
+        status.textContent = "Grant revoked.";
+      } catch (err) {
+        status.textContent = err && err.message === stopped ? stopped : "Revocation failed. Close the vault.";
+      }
+    };
+    refresh().catch((err) => { status.textContent = err && err.message === stopped ? stopped : "Proxy unavailable."; });
+  </script>
+</body>
+</html>

@@ -10,6 +10,7 @@ use tauri::Manager;
 
 mod appshot;
 mod dictation;
+pub mod vault;
 
 /// Connection info for the local daemon, written by the daemon to `~/.yume/daemon.json`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -18,17 +19,30 @@ pub struct DaemonConnection {
     token: String,
 }
 
+/// Home directory used for `~/.yume`. The daemon uses Node `os.homedir()`, which
+/// is `USERPROFILE` on Windows. Git Bash and MSYS can set a different `HOME`.
+fn pick_home(windows: bool, home: Option<std::ffi::OsString>, profile: Option<std::ffi::OsString>) -> Option<std::ffi::OsString> {
+    if windows {
+        profile.or(home)
+    } else {
+        home.or(profile)
+    }
+}
+
+fn home_dir() -> Option<std::ffi::OsString> {
+    pick_home(cfg!(windows), std::env::var_os("HOME"), std::env::var_os("USERPROFILE"))
+}
+
 fn data_dir() -> Option<PathBuf> {
     if let Ok(dir) = std::env::var("YUME_DATA_DIR") {
         return Some(PathBuf::from(dir));
     }
-    let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"))?;
     let folder = if option_env!("YUME_NIGHTLY_SHA").is_some() {
         ".yume-nightly"
     } else {
         ".yume"
     };
-    Some(PathBuf::from(home).join(folder))
+    Some(PathBuf::from(home_dir()?).join(folder))
 }
 
 fn read_connection() -> Option<DaemonConnection> {
@@ -373,5 +387,13 @@ mod tests {
         assert!(!signs("other", "health:abc", proof));
         assert!(!signs("token", "daemon:abc", proof));
         assert!(!signs("token", "health:abc", ""));
+    }
+
+    #[test]
+    fn data_dir_home_precedence() {
+        let home = Some(std::ffi::OsString::from("/tmp/yume-home-from-home"));
+        let profile = Some(std::ffi::OsString::from("C:\\Users\\YumeProfile"));
+        assert_eq!(pick_home(true, home.clone(), profile.clone()).as_deref(), Some(std::ffi::OsStr::new("C:\\Users\\YumeProfile")));
+        assert_eq!(pick_home(false, home, profile).as_deref(), Some(std::ffi::OsStr::new("/tmp/yume-home-from-home")));
     }
 }
