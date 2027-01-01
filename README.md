@@ -37,7 +37,7 @@ The [full feature list](docs/FEATURES.md) also covers dictation, usage and limit
 
 **Windows:** download `Yume_x.y.z_x64-setup.exe` from the [latest release](https://github.com/LeVraiMattokDev/yume/releases/latest) and run it. You only need to install and sign in to at least one agent. The installer is not code signed yet, so SmartScreen asks for confirmation (More info, Run anyway).
 
-**Linux x86_64 Nightly** — Download the `.AppImage` from the [Nightly release](https://github.com/LeVraiMattokDev/yume/releases/tag/nightly), save it in a writable folder, mark it executable and launch it. Keep launching the AppImage to receive updates.
+For **Linux x86_64 Nightly**, download the `.AppImage` from the [Nightly release](https://github.com/LeVraiMattokDev/yume/releases/tag/nightly), save it in a writable folder, mark it executable and launch it. Keep launching the AppImage to receive updates.
 
 **Linux and macOS:** [build from source](docs/SETUP.md#build-from-source).
 
