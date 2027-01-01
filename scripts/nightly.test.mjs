@@ -33,25 +33,30 @@ test("nightly follows commits and switches branches without touching local edits
   assert.throws(() => sync(repo, repo, "main"));
 });
 
-test("Nightly manifest pairs a commit-specific installer with its signature", (t) => {
-  const root = mkdtempSync(join(tmpdir(), "nightly manifest "));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  const dir = join(root, "apps/desktop/src-tauri/target/release/bundle/nsis");
-  mkdirSync(dir, { recursive: true });
-  const version = "0.7.0-nightly.g123456789abc";
-  writeFileSync(join(root, "apps/desktop/package.json"), JSON.stringify({ version }));
-  writeFileSync(join(dir, "Yume-setup.exe"), "binary");
-  const run = () => execFileSync(process.execPath, [join(import.meta.dirname, "nightly-manifest.mjs")], {
-    cwd: root, stdio: "pipe", env: { ...process.env, GITHUB_REPOSITORY: "owner/yume" },
+for (const [bundle, suffix, platform] of [
+  ["nsis", "-setup.exe", "windows-x86_64"],
+  ["appimage", ".AppImage", "linux-x86_64"],
+]) {
+  test(bundle + " Nightly manifest pairs a commit-specific installer with its signature", (t) => {
+    const root = mkdtempSync(join(tmpdir(), "nightly manifest "));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const dir = join(root, "apps/desktop/src-tauri/target/release/bundle", bundle);
+    mkdirSync(dir, { recursive: true });
+    const version = "0.7.0-nightly.g123456789abc";
+    writeFileSync(join(root, "apps/desktop/package.json"), JSON.stringify({ version }));
+    writeFileSync(join(dir, "Yume" + suffix), "binary");
+    const run = () => execFileSync(process.execPath, [join(import.meta.dirname, "nightly-manifest.mjs"), bundle], {
+      cwd: root, stdio: "pipe", env: { ...process.env, GITHUB_REPOSITORY: "owner/yume" },
+    });
+    assert.throws(run);
+    writeFileSync(join(dir, "Yume" + suffix + ".sig"), "signature\n");
+    run();
+    const data = JSON.parse(readFileSync(join(dir, "latest.json"), "utf8"));
+    const name = "Yume-" + version + "-x64" + suffix;
+    assert.equal(data.version, version);
+    assert.deepEqual(data.platforms[platform], {
+      signature: "signature", url: "https://github.com/owner/yume/releases/download/nightly/" + name,
+    });
+    assert.equal(readFileSync(join(dir, name), "utf8"), "binary");
   });
-  assert.throws(run);
-  writeFileSync(join(dir, "Yume-setup.exe.sig"), "signature\n");
-  run();
-  const data = JSON.parse(readFileSync(join(dir, "latest.json"), "utf8"));
-  const name = "Yume-" + version + "-x64-setup.exe";
-  assert.equal(data.version, version);
-  assert.deepEqual(data.platforms["windows-x86_64"], {
-    signature: "signature", url: "https://github.com/owner/yume/releases/download/nightly/" + name,
-  });
-  assert.equal(readFileSync(join(dir, name), "utf8"), "binary");
-});
+}
