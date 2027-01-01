@@ -116,7 +116,7 @@ export async function startDaemon({ webDir = null, serveStatus, pushFetch = asyn
 export type TestDaemon = Awaited<ReturnType<typeof startDaemon>>;
 
 /** A signed-in client, with every event it received. */
-async function connect(port: number) {
+export async function connect(port: number) {
   const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`);
   const events: DaemonEvent[] = [];
   const pending = new Map<number, (f: Extract<ServerFrame, { t: "res" }>) => void>();
