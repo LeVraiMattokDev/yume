@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Thread } from "@yume/protocol";
 import { withContext, type TurnContext } from "../src/providers/types.ts";
-import { startDaemon, type TestDaemon } from "./fixtures/daemon.ts";
+import { startDaemon, until, type TestDaemon } from "./fixtures/daemon.ts";
 
 const ADAPTERS = ["claude-code", "codex", "gemini", "cursor", "antigravity", "mistral-vibe", "mock"];
 const MODELS: Record<string, string[]> = {
@@ -53,7 +53,8 @@ describe("the note about the other providers, turn after turn", () => {
     return turns.at(-1)!;
   };
 
-  it.each(ADAPTERS)("%s gets the providers that are there", async (providerId) => {
+  // What the runner hands each adapter: how each one delivers it is in agent-note-adapters.test.ts.
+  it.each(ADAPTERS)("%s is handed the providers that are there", async (providerId) => {
     const { ctx, sent } = await send(await create(providerId));
     expect(ctx.instructions).toContain("- claude-code (Claude Code): opus\n");
     expect(ctx.instructions).toContain("- codex (Codex): gpt-6.3-astra\n");
@@ -122,6 +123,61 @@ describe("the note about the other providers, turn after turn", () => {
     const after = await send(thread);
     expect(after.sent).toBe(`${after.ctx.instructions}\n\nGo`);
     expect((await send(thread)).sent).toBe("Go");
+  });
+
+  // A turn that did not end well may or may not have delivered what it was given.
+  const failing = (providerId: string) =>
+    vi.mocked(daemon.providers.get(providerId)!.runTurn).mockImplementationOnce(async (ctx) => {
+      withContext(ctx, !ctx.sessionId, false, providerId === "claude-code");
+      throw new Error("the CLI died before it read the prompt");
+    });
+
+  it.each(["gemini", "claude-code"])("%s still learns of a restriction after the turn that carried it failed", async (providerId) => {
+    const thread = await create(providerId);
+    await send(thread);
+    await client.call("threads.update", { threadId: thread.id, crossProvider: false });
+    failing(providerId);
+    await send(thread);
+    const retry = await send(thread);
+    expect(retry.sent).toContain("limited this thread to its own provider");
+    expect((await send(thread)).sent).toBe("Go");
+  });
+
+  it.each(["gemini", "claude-code"])("%s still learns of a restriction after the turn that carried it was interrupted", async (providerId) => {
+    const thread = await create(providerId);
+    await send(thread);
+    await client.call("threads.update", { threadId: thread.id, crossProvider: false });
+    let started = false;
+    vi.mocked(daemon.providers.get(providerId)!.runTurn).mockImplementationOnce(async (ctx) => {
+      withContext(ctx, !ctx.sessionId, false, providerId === "claude-code");
+      started = true;
+      await new Promise((done) => ctx.signal.addEventListener("abort", done, { once: true }));
+    });
+    await client.call("threads.send", { threadId: thread.id, text: "Go" });
+    await until("the turn", () => started);
+    await client.call("threads.interrupt", { threadId: thread.id });
+    await daemon.turns.waitForIdle(thread.id);
+    expect((await send(thread)).sent).toContain("limited this thread to its own provider");
+  });
+
+  it("does not trust the version from before a failed turn either", async () => {
+    const thread = await create("gemini");
+    await send(thread);
+    await client.call("threads.update", { threadId: thread.id, crossProvider: false });
+    failing("gemini");
+    await send(thread);
+    // Back to the first version: the session may hold the restriction all the same.
+    await client.call("threads.update", { threadId: thread.id, crossProvider: true });
+    expect((await send(thread)).sent).toContain("- claude-code (Claude Code): opus");
+  });
+
+  it("previews nothing for an agent that turned out not to reach Yume's tools", async () => {
+    const thread = await create("gemini");
+    vi.mocked(daemon.providers.get("gemini")!.runTurn).mockImplementationOnce(async (ctx) => {
+      ctx.yumeTools?.(false);
+    });
+    await send(thread);
+    expect((await client.call("threads.agentNote", { threadId: thread.id })).text).toBeNull();
   });
 
   it("follows the global setting, which no thread can lift", async () => {

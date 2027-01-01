@@ -176,6 +176,8 @@ export class TurnRunner {
   private readonly paused = new Map<string, "close" | "rewind">();
   /** Threads where a background compaction did not help: only the user asks again. */
   private readonly keepAsIs = new Set<string>();
+  /** Providers whose agent did not take Yume's MCP server at its last turn: they are shown no note. */
+  private readonly withoutTools = new Set<string>();
   baku: BakuHooks | null = null;
   /** No new turn on a project being removed; the thread service shares it for creations and removals. */
   readonly gate = new ProjectGate();
@@ -799,6 +801,8 @@ export class TurnRunner {
       const mark = markOf(instructions);
       if (!fresh && thread.sessions?.[thread.providerId]?.note === mark) return null;
       noted = mark;
+      // Until the turn ends well, nobody knows what the session holds: the next turn gives it again.
+      attempt(threadId, () => this.updateSession(threadId, thread.providerId, { note: undefined }));
       return fresh && carried ? null : `${instructions}\n\n`;
     };
 
@@ -852,6 +856,7 @@ export class TurnRunner {
         confined,
         instructions,
         note,
+        yumeTools: (reached) => void (reached ? this.withoutTools.delete(thread.providerId) : this.withoutTools.add(thread.providerId)),
         brief,
         context,
         // Each provider decides what it can inject (ACP detected on the fly, CLIs without MCP, ...).
@@ -919,7 +924,7 @@ export class TurnRunner {
         const own = latest?.sessions?.[thread.providerId];
         if (latest && own && contextState === "given") {
           const last = this.store.lastMessage(threadId);
-          const session = { ...own, seenMessageId: last?.id ?? null, ...(briefed ? { brief: briefed } : {}), ...(noted ? { note: noted } : {}) };
+          const session = { ...own, seenMessageId: last?.id ?? null, ...(briefed ? { brief: briefed } : {}), ...(noted && completed ? { note: noted } : {}) };
           this.store.updateThread(threadId, { sessions: { ...latest.sessions, [thread.providerId]: session } });
         }
         this.bus.publish({ type: "git.changed", threadId });
@@ -944,7 +949,8 @@ export class TurnRunner {
     const thread = this.store.getThread(threadId);
     if (!thread) throw new RpcError("not_found", "Thread not found");
     const adapter = this.providers.get(thread.providerId);
-    return adapter ? this.noteFor(thread, adapter, Boolean(this.opts.yumeMcp?.(threadId))) : null;
+    if (!adapter || this.withoutTools.has(thread.providerId)) return null;
+    return this.noteFor(thread, adapter, Boolean(this.opts.yumeMcp?.(threadId)));
   }
 
   /** Null for a Baku, and for an agent that cannot reach Yume's tools: it could not act on it. Never fails a turn. */

@@ -114,6 +114,8 @@ export interface TurnContext {
    * `carried`: the new session just got it in its system or developer prompt.
    */
   note?: (fresh: boolean, carried: boolean) => string | null;
+  /** From an adapter that only learns in the session whether its agent takes Yume's MCP server. */
+  yumeTools?: (reached: boolean) => void;
   /** Baku: what its agent must be told about itself before this prompt, if it does not know it yet. */
   brief?: (fresh: boolean) => string | null;
   /**
