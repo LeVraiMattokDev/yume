@@ -59,3 +59,50 @@ it("keeps Usage over the same thread when switching from 90 days of tokens to Li
     localStorage.removeItem("yume.usageView");
   }
 });
+
+it("renders a named row per limit and keeps reset times independent of pace", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const before = getState();
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  try {
+    const now = Date.now();
+    const counts = { turns: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: null };
+    set({
+      providers: [{
+        id: "codex", label: "Codex", command: null, enabled: true, models: [], defaultModel: null,
+        availability: { state: "ready" }, capabilities: { resume: true, mcp: true, interactiveApproval: true, images: true },
+      }],
+      usage: [{
+        providerId: "codex", label: "Codex", status: "ok", refresh: "free", local: { last5h: counts, last7d: counts },
+        quota: {
+          plan: "Plus", checkedAt: now,
+          groups: [{ name: "Models", windows: [
+            { kind: "5h", usedFraction: 0.25, resetsAt: now + 3600000 },
+            { kind: "other", usedFraction: 0.9, resetsAt: now + 7200000 },
+            { kind: "week", usedFraction: 0.5, resetsAt: null },
+            { kind: "day", usedFraction: 1, resetsAt: now - 3600000 },
+          ] }],
+        },
+      }],
+    });
+    await act(async () => root.render(createElement(UsageScreen)));
+    await act(async () => host.querySelector<HTMLButtonElement>('[data-radio="limits"]')!.click());
+    const rows = [...host.querySelectorAll("[data-limit]")];
+    expect(rows).toHaveLength(4);
+    const meter = rows[0]!.querySelector('[role="meter"]')!;
+    expect(meter.getAttribute("aria-label")).toBe("Codex, Models, 5 hours");
+    expect(meter.getAttribute("aria-valuenow")).toBe("75");
+    expect(rows[0]!.querySelector("strong")?.textContent).toBe("75% left");
+    expect(rows[1]!.querySelector("time")?.dateTime).toBe(new Date(now + 7200000).toISOString());
+    expect(rows[2]!.querySelector("time")).toBeNull();
+    expect(rows[3]!.querySelector('[role="meter"]')).toBeNull();
+    expect(rows[3]!.querySelector("time")).not.toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+    host.remove();
+    set(before);
+    localStorage.removeItem("yume.usageView");
+  }
+});

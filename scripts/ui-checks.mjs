@@ -16,7 +16,7 @@
  *    and a click elsewhere keeps the focus where the user clicked. The connection card (no list)
  *    takes the focus itself, keeps Tab inside and gives the focus back on Escape.
  * 3. Usage screen, from the smallest window (900 px) up: nothing sticks out, whatever the period and
- *    the view, and the arrow keys read the chart slice by slice. The limits fill a grid row by row, in the
+ *    the view, and the arrow keys read the chart slice by slice. Limits stack full-width rows, in the
  *    same order, with an even and an odd number of agents.
  * 4. Sidebar at its narrowest: one click archives a thread and Undo puts it back where it was, a
  *    thread at work asks first without anything leaving its row, and the archive slides open and shut.
@@ -454,13 +454,21 @@ async function usageChecks(page, locale) {
   await page.keyboard.press("ArrowLeft");
   const before = await chart.getAttribute("aria-valuetext");
   check(before && before !== last, `${locale} usage: the arrow keys do not move along the chart`);
+  // A second press at the same coordinates used to land on the backdrop.
+  await screen.locator('header [data-radio="tokens"]').click();
+  await screen.locator('header [data-radio="90d"]').click();
+  await screen.locator('header [data-radio="limits"]').dblclick();
+  await screen.locator("article").first().waitFor();
+  check(await screen.locator('header [data-radio="limits"][aria-checked=true]').isVisible(), `${locale}: Limits moved under the pointer`);
+  await screen.locator('header [data-radio="tokens"]').click();
+  check(await screen.locator('header [data-radio="90d"][aria-checked=true]').isVisible(), `${locale}: Limits lost the period`);
   await page.keyboard.press("Escape");
   await screen.waitFor({ state: "detached" });
   for (const hidden of [[], ["gemini"]]) await limitsChecks(page, locale, hidden);
   await page.evaluate(() => ["yume.usageHidden", "yume.usageView"].forEach((key) => localStorage.removeItem(key)));
 }
 
-/** Every row of the grid is full, whatever the number of agents and the height of their cards. */
+/** Providers stack at every width. Narrow rows put the bar below the value. */
 async function limitsChecks(page, locale, hidden) {
   await page.evaluate((ids) => {
     localStorage.setItem("yume.usageHidden", JSON.stringify(ids));
@@ -472,22 +480,36 @@ async function limitsChecks(page, locale, hidden) {
   const wanted = ["Claude Code", "Codex", "Gemini CLI", "Cursor Agent"].filter((name) => !(hidden.includes("gemini") && name === "Gemini CLI"));
   const header = await screen.locator("article header").last().innerText();
   check(header.split(/\s*\n\s*/).join(" ") === "Cursor Agent Pro", `${locale} limits: Cursor says more than its name and plan (${JSON.stringify(header)})`);
-  for (const width of [600, 900, 1440]) {
+  const list = screen.locator("ul:has(> li > article)");
+  for (const [width, theme] of [[360, "mist"], [600, "sunrise"], [900, "sunset"], [1200, "dusk"], [1440, "day"]]) {
+    const chatBackground = hidden.length ? "sky" : "solid";
+    await page.evaluate(async (state) => (await import("/src/state/store.ts")).set(state), { theme, chatBackground });
     await page.setViewportSize({ width, height: 900 });
     await page.waitForTimeout(200);
-    const { names, rows, box } = await screen.locator("ul:has(> li > article)").evaluate((list) => {
-      const rect = (el) => (({ top, left, right, bottom }) => ({ top, left, right, bottom }))(el.getBoundingClientRect());
-      const cards = [...list.querySelectorAll("article")].map(rect);
-      const tops = [...new Set(cards.map((c) => Math.round(c.top)))];
-      return { names: [...list.querySelectorAll("h2")].map((h) => h.textContent), rows: tops.map((top) => cards.filter((c) => Math.round(c.top) === top)), box: rect(list) };
+    const { names, full, meters } = await list.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      const providers = [...el.querySelectorAll("article")];
+      const full = el.scrollWidth <= el.clientWidth + 1 && providers.every((provider, i) => {
+        const rect = provider.getBoundingClientRect();
+        return Math.abs(rect.width - box.width) <= 1 && (!i || rect.top >= providers[i - 1].getBoundingClientRect().bottom);
+      });
+      const meters = [...el.querySelectorAll("[data-limit]")].map((row) => {
+        const bar = row.querySelector('[role="meter"]')?.getBoundingClientRect();
+        const value = row.querySelector("strong")?.getBoundingClientRect();
+        const reset = row.querySelector("time")?.getBoundingClientRect();
+        if (!bar || !value || !reset || row.scrollWidth > row.clientWidth + 1) return false;
+        return box.width < 672
+          ? bar.width >= row.clientWidth - 1 && bar.top >= value.bottom && reset.top >= bar.bottom
+          : bar.width > 150 && bar.right <= value.left && value.right <= reset.left;
+      });
+      return { names: providers.map((a) => a.querySelector("h2").textContent), full, meters };
     });
-    const tag = `${locale} limits, ${width} px, ${names.length} agents`;
+    const tag = `${locale} limits, ${width} px, ${theme}, ${chatBackground}`;
     check(names.join() === wanted.join(), `${tag}: wrong order (${names.join(", ")})`);
-    check(rows.length === (width === 600 ? names.length : Math.ceil(names.length / 2)), `${tag}: ${rows.length} rows`);
-    const near = (a, b) => Math.abs(a - b) < 1.5;
-    const full = rows.every((row) => near(row[0].left, box.left) && near(row.at(-1).right, box.right) && row.every((c) => near(c.bottom, row[0].bottom)));
-    check(full, `${tag}: a row is not full`);
+    check(full, `${tag}: providers must stack at full width`);
+    check(meters.length === 4 && meters.every(Boolean), `${tag}: missing or misplaced quota bar, value or reset time`);
   }
+  await page.evaluate(async () => (await import("/src/state/store.ts")).set({ chatBackground: "solid" }));
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.keyboard.press("Escape");
   await screen.waitFor({ state: "detached" });

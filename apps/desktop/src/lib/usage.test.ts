@@ -40,7 +40,7 @@ describe("token totals", () => {
   });
 });
 
-describe("limits cards", () => {
+describe("limits rows", () => {
   const card = (providerId: string, status: ProviderUsage["status"]) => ({ providerId, status }) as ProviderUsage;
 
   it("keeps the same order whatever the daemon sends, agents without limits last", () => {

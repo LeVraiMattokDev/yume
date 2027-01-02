@@ -134,14 +134,7 @@ export function UsageScreen() {
         </>
       }
     >
-      {/* Keep the backdrop away from the header when switching to the narrower cards. */}
-      {view === "limits" ? (
-        <div className="mx-auto max-w-[1044px]">
-          <Limits hidden={hidden} />
-        </div>
-      ) : (
-        <Spent metric={view} hidden={hidden} agentName={agentName} onShowAll={() => setHidden([])} />
-      )}
+      {view === "limits" ? <Limits hidden={hidden} /> : <Spent metric={view} hidden={hidden} agentName={agentName} onShowAll={() => setHidden([])} />}
       {shareInput && (
         <Suspense fallback={null}>
           <ShareCardModal input={shareInput} onClose={() => setShareOpen(false)} />

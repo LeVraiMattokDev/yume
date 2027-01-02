@@ -45,7 +45,7 @@ export const agentColor = (id: string) => (AGENTS.includes(id) ? `var(--agent-${
 
 const rank = (id: string) => (AGENTS.includes(id) ? AGENTS.indexOf(id) : AGENTS.length);
 
-/** The cards of the Limits view, always in the same order: agents that report no limits come last. */
+/** The providers in Limits, always in the same order: agents that report no limits come last. */
 export const limitsOrder = (usage: ProviderUsage[]): ProviderUsage[] =>
   usage.toSorted((a, b) => Number(a.status === "unsupported") - Number(b.status === "unsupported") || rank(a.providerId) - rank(b.providerId));
 
@@ -60,7 +60,7 @@ export function localText(t: Messages["usage"], week: LocalUsage, formatCount: (
   return unmeasured ? t.partTokenCount(text, formatCount(unmeasured)) : text;
 }
 
-/** Why a card shows no limits. Cursor has some, which only its own terminal app shows. */
+/** Why a provider shows no limits. Cursor has some, which only its own terminal app shows. */
 export const noLimitsText = (t: Messages["usage"], providerId: string) => (providerId === "cursor" ? t.cursorLimits : t.unavailable);
 
 /** Tokens and what they cost; a null cost with tokens has no known price. */
