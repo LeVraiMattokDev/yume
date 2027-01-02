@@ -508,7 +508,7 @@ body:has([data-panel-approvals]) .yume-backdrop:has(> .yume-panel) {
   }
 }
 
-/* What opens at the bottom of the sidebar. Its height is known, so it slides both ways and the list
+/* The archive below the active threads. Its height is known, so it slides both ways and the list
    above gives way in the same movement (`SLIDE_MS` of Archived.tsx). */
 .yume-drawer {
   height: var(--drawer);
@@ -726,7 +726,12 @@ body:has([data-panel-approvals]) .yume-backdrop:has(> .yume-panel) {
 /* Reveal the same window painting as New thread. Keep text on theme paper.
    Spread the paper into the gaps so switching never reflows the transcript. */
 [data-chat-background="sky"] .chat-sheet {
-  background-color: color-mix(in srgb, var(--color-cloud) 25%, transparent);
+  background-color: transparent;
+}
+
+/* Comparison columns keep their selection ring. */
+[data-chat-background="sky"] .chat-sheet:not([data-contender]) {
+  box-shadow: none;
 }
 
 /* Dimming a comparison result would also dim its paper over the painting. */
@@ -734,7 +739,7 @@ body:has([data-panel-approvals]) .yume-backdrop:has(> .yume-panel) {
   opacity: 1;
 }
 
-[data-chat-background="sky"] .chat-messages > :not(:has(> .user-message)) {
+[data-chat-background="sky"] .chat-messages > :not([data-steered], :has(> .user-message)) {
   --jump-base: var(--color-cloud);
   background-color: var(--color-cloud);
   border-radius: var(--radius-control);
@@ -746,9 +751,15 @@ body:has([data-panel-approvals]) .yume-backdrop:has(> .yume-panel) {
   border-radius: var(--radius-chip);
 }
 
-[data-chat-background="sky"] .thread-footer {
+/* The composer has its own surface. Leave its surrounding padding clear. */
+[data-chat-background="sky"] .thread-footer > section,
+[data-chat-background="sky"] [data-steered] {
   background-color: var(--color-cloud);
-  border-radius: var(--radius-bubble) var(--radius-bubble) 0 0;
+  border-radius: var(--radius-control);
+}
+
+[data-chat-background="sky"] [data-steered] {
+  padding: 0.125rem 0.5rem;
 }
 
 /* A painted sky fades in over the one before (first paint, theme change) */

@@ -1,8 +1,7 @@
 import { useEffect, useState } from "react";
-import { skyImage, themeBackground, themeInfo, type Theme } from "../lib/themes.ts";
+import { skyImage, themeBackground, type Theme } from "../lib/themes.ts";
 
 type Layer = { theme: Theme; id: number };
-const tint = (color: string, percent: number) => `color-mix(in srgb, ${color} ${percent}%, transparent)`;
 let nextId = 0;
 
 /**
@@ -10,7 +9,7 @@ let nextId = 0;
  * clouds kept along the bottom and the open sky above. The theme's color fills the window until
  * its painting is decoded; a new painting then fades in over the one before, which is dropped.
  */
-export function Sky({ theme, shade = 0 }: { theme: Theme; /** Width of the column to shade (the sidebar), 0 for none. */ shade?: number }) {
+export function Sky({ theme }: { theme: Theme }) {
   const [layers, setLayers] = useState<Layer[]>([]);
 
   useEffect(() => {
@@ -42,17 +41,6 @@ export function Sky({ theme, shade = 0 }: { theme: Theme; /** Width of the colum
           }
         />
       ))}
-      {shade > 0 && (
-        <div
-          className="absolute inset-y-0 left-0"
-          style={{
-            width: shade + 280,
-            // From the very top: the header, the search and the first rows stay readable on bright skies.
-            background: `linear-gradient(to bottom, ${tint(themeInfo(theme).shade, 50)}, ${tint(themeInfo(theme).shade, 58)} 36%, ${tint(themeInfo(theme).shade, 84)} 66%)`,
-            maskImage: `linear-gradient(to right, #000 ${shade - 24}px, rgb(0 0 0 / 0.55) ${shade + 72}px, transparent)`,
-          }}
-        />
-      )}
     </div>
   );
 }

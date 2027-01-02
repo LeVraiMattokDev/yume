@@ -11,7 +11,7 @@ import { kbd } from "../lib/kbd.ts";
 import { usePresence } from "../lib/presence.ts";
 import { formatBytes, relativeTo } from "../lib/paths.ts";
 import { FOCUS_COMPOSER_EVENT } from "../lib/shortcuts.ts";
-import { stoppedReply } from "../lib/streaming.ts";
+import { steeringNotice, stoppedReply } from "../lib/streaming.ts";
 import { useApproval } from "../lib/use-approval.ts";
 import { textHeight } from "../lib/pieces.ts";
 import { groupParts, placeOf, purposeOf, sameGroup, stretchesOf, type ApprovalPart, type Group, type ToolPart } from "../lib/work.ts";
@@ -621,9 +621,19 @@ export const MessageView = memo(function MessageView({
   /** Worktree thread: a rewind can restore the files too. */
   worktree?: boolean;
 }) {
+  const t = useT();
+  const notice = steeringNotice(message);
   return (
-    <div data-message={message.id} inert={removed} data-find-skip={removed || undefined} className={removed ? "yume-removed" : entering ? "yume-enter" : undefined}>
-      {message.role === "user" ? (
+    <div
+      data-message={message.id}
+      data-steered={notice ? "" : undefined}
+      inert={removed}
+      data-find-skip={removed || undefined}
+      className={cx(removed ? "yume-removed" : entering && "yume-enter", notice && "w-fit max-w-full truncate text-xs text-ink-mute")}
+    >
+      {notice ? (
+        t.message.endings[notice] ?? notice
+      ) : message.role === "user" ? (
         <UserMessage message={message} rewind={rewindAfter === undefined ? undefined : { after: rewindAfter, worktree: Boolean(worktree) }} />
       ) : (
         <AssistantMessage entering={entering} latest={latest} message={message} providerLabel={providerLabel} cwd={cwd} />

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { soFar, stoppedReply } from "./streaming.ts";
+import { soFar, steeringNotice, stoppedReply } from "./streaming.ts";
 
 /** Everything a reply shows on its way, one character after the other. */
 const steps = (reply: string) => Array.from({ length: reply.length }, (_, i) => soFar(reply.slice(0, i + 1)));
@@ -96,5 +96,21 @@ describe("stoppedReply", () => {
     expect(said("- ```js\n  a")).toBe("- ```js\n  a\n  ```");
     expect(said("> ```js\n> a")).toBe("> ```js\n> a\n> ```");
     expect(said("```js\na\n```")).toBe("```js\na\n```");
+  });
+});
+
+describe("standalone steering notices", () => {
+  const text = { kind: "text" as const, text: "_Steered to a new message._" };
+  const reply = { role: "assistant" as const, state: "complete" as const, parts: [text] };
+
+  it("returns the translation key for a complete notice", () => {
+    expect(steeringNotice(reply)).toBe("Steered to a new message.");
+  });
+
+  it("keeps user text, partial replies and other parts in their messages", () => {
+    expect(steeringNotice({ ...reply, role: "user" })).toBeNull();
+    expect(steeringNotice({ ...reply, state: "streaming" })).toBeNull();
+    expect(steeringNotice({ ...reply, parts: [{ ...text, text: "Partial reply\n\n" + text.text }] })).toBeNull();
+    expect(steeringNotice({ ...reply, parts: [{ ...text, text: "Earlier work" }, text] })).toBeNull();
   });
 });

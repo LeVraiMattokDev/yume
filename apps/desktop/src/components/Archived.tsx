@@ -14,8 +14,8 @@ const SLIDE_MS = 280;
 const drawer = (height: string) => ({ "--drawer": height }) as CSSProperties;
 
 /**
- * The archive, at the bottom of the sidebar: a line with its count, then the archived threads under
- * it once open. Both slide, so the line rises with what it opens. Nothing archived, nothing shown.
+ * The archive follows the active threads: a line with its count, then the archived threads under
+ * it once open. It pushes the line up only when space runs out. Nothing archived, nothing shown.
  */
 export function Archived({ rows, count, current, children }: { rows: SidebarRow[]; count: number; current?: string; children: (row: SidebarRow) => ReactNode }) {
   const t = useT();

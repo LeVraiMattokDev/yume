@@ -57,13 +57,13 @@ export function useVisibleHeight() {
  * One screen at a time: the list of threads, or what was opened from it.
  * `header`: what is open brings its own back button.
  */
-export function PhoneShell({ header, children }: { header: boolean; children: ReactNode }) {
+export function PhoneShell({ header, children, sidebarColor }: { header: boolean; sidebarColor: string; children: ReactNode }) {
   const list = useApp((s) => s.phoneList);
   useBack(!list, goBack);
 
   if (list) {
     return (
-      <div className="h-full pt-(--safe-top) pr-(--safe-right) pb-(--safe-bottom) pl-(--safe-left)">
+      <div style={{ backgroundColor: sidebarColor }} className="h-full pt-(--safe-top) pr-(--safe-right) pb-(--safe-bottom) pl-(--safe-left)">
         <Sidebar />
       </div>
     );

@@ -13,7 +13,7 @@ import { useBakuMenu } from "./menu.tsx";
 import { useBakuNow } from "./parts.tsx";
 
 /** A face with its button. Six and "+" fit the sidebar as it comes. */
-const SLOT_PX = 34;
+const SLOT_PX = 32;
 
 /** The Bakus in the sidebar: what each one is up to, and its room one click away. */
 export function BakuStrip() {
@@ -29,9 +29,9 @@ export function BakuStrip() {
           type="button"
           onClick={openDen}
           aria-current={den ? "page" : undefined}
-          className={cx("yume-item flex w-full items-center gap-2 rounded-chip py-1 pr-2 pl-1 text-left text-sm", den ? "bg-white/16 text-white" : "text-white/85 hover:bg-white/8 hover:text-white")}
+          className={cx("yume-item flex w-full items-center gap-2 rounded-chip py-1 px-2 text-left text-sm", den ? "bg-white/16 text-white" : "text-white/85 hover:bg-white/8 hover:text-white")}
         >
-          <BakuFace look={{ coat: "indigo", mark: "moon" }} size={30} />
+          <BakuFace look={{ coat: "indigo", mark: "moon" }} size={28} />
           <span className="truncate">{t.baku.strip.first}</span>
         </button>
       </div>
@@ -44,7 +44,7 @@ export function BakuStrip() {
           type="button"
           onClick={openDen}
           aria-current={den ? "page" : undefined}
-          className={cx("rounded-icon px-2 py-0.5 text-xs font-medium hover:bg-white/10 hover:text-white", den ? "bg-white/16 text-white" : "text-white/75")}
+          className={cx("h-7 rounded-icon px-2 text-xs font-semibold tracking-wide hover:bg-white/10 hover:text-white", den ? "bg-white/16 text-white" : "text-white/75")}
         >
           {t.baku.title}
         </button>
@@ -71,7 +71,7 @@ function Faces({ bakus }: { bakus: Baku[] }) {
   const shown = slotsOf(bakus, slots, open);
   const rest = bakus.filter((b) => !shown.includes(b));
   return (
-    <ul ref={row} style={{ height: SLOT_PX }} className="mt-0.5 flex">
+    <ul ref={row} style={{ height: SLOT_PX }} className="mx-1.5 mt-0.5 flex items-center">
       {shown.map((baku) => (
         <li key={baku.id}>
           <Face baku={baku} here={bakus[open] === baku} />
@@ -86,7 +86,7 @@ function Faces({ bakus }: { bakus: Baku[] }) {
         <li>
           <Tooltip label={t.baku.create} side="bottom">
             <button type="button" onClick={() => makeBaku()} aria-label={t.baku.create} className={cx(BUTTON, "text-white/75 hover:bg-white/10 hover:text-white")}>
-              <span className="grid size-7 place-items-center rounded-full border border-dashed border-white/45">
+              <span className="grid size-[28px] place-items-center rounded-full border border-dashed border-white/45">
                 <IconPlus width={16} height={16} />
               </span>
             </button>
@@ -97,7 +97,7 @@ function Faces({ bakus }: { bakus: Baku[] }) {
   );
 }
 
-const BUTTON = "yume-press relative grid size-[34px] place-items-center rounded-chip";
+const BUTTON = "yume-press relative grid size-[32px] place-items-center rounded-chip";
 
 function Face({ baku, here }: { baku: Baku; here: boolean }) {
   const t = useT();
@@ -118,7 +118,7 @@ function Face({ baku, here }: { baku: Baku; here: boolean }) {
         aria-current={here ? "page" : undefined}
         className={cx(BUTTON, here ? "bg-white/20 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.16)]" : "hover:bg-white/10")}
       >
-        <BakuFace look={baku.look} mood={mood} size={32} className={cx("transition-opacity", mood === "asleep" && !here && !unread && "opacity-80")} />
+        <BakuFace look={baku.look} mood={mood} size={28} className={cx("transition-opacity", mood === "asleep" && !here && !unread && "opacity-80")} />
         <Sign mood={mood} unread={unread} />
       </button>
     </Tooltip>
