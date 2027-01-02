@@ -10,6 +10,7 @@ import { basename } from "../lib/format.ts";
 import { formatBytes, streamSource } from "../lib/paths.ts";
 import { reviewStep, sourceLines, type ReviewCursor } from "../lib/review.ts";
 import { useHighlighter } from "../lib/use-highlighter.ts";
+import { useMediaPlayback } from "../lib/use-media-playback.ts";
 import { attempt, call, useApp, useHere, type ShownImage } from "../state/store.ts";
 import { FilePath } from "./FilePath.tsx";
 import { FindInCode } from "./FindInCode.tsx";
@@ -214,6 +215,10 @@ function Media({ kind, src, name, framed }: { kind: StreamKind; src: string; nam
   const t = useT();
   const [failed, setFailed] = useState(false);
   const fail = () => setFailed(true);
+  const supported = useMediaPlayback(kind === "audio" || kind === "video");
+  if (supported === undefined) return <Notice>{t.common.loading}</Notice>;
+  // PreviewPane keeps the authorized system action available below this notice.
+  if (!supported) return <Notice>{t.files.previewFailed}</Notice>;
   if (failed) return <Notice>{t.files.previewFailed}</Notice>;
   // The daemon serves only fixed markup here. Chromium disables native PDFs in sandboxed frames.
   if (framed) return (

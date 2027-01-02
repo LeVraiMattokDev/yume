@@ -4,6 +4,7 @@ import { expect, it, vi } from "vitest";
 import { streamSource } from "../lib/paths.ts";
 import type { FileView } from "@yume/protocol";
 import { PreviewPane } from "./FileViewer.tsx";
+import * as playback from "../lib/use-media-playback.ts";
 import page from "../../index.html?raw";
 
 vi.mock("./ReviewNote.tsx", () => ({ useReview: () => () => {}, ReviewButton: () => null }));
@@ -56,4 +57,21 @@ it.each(["image", "audio", "video", "pdf"] as const)("keeps remote %s inside a d
   expect(html).toContain('referrerPolicy="no-referrer"');
   expect(html).not.toMatch(/<(?:img|video|audio|object)\b/);
   if (kind !== "pdf") expect(html).toContain('sandbox="allow-same-origin"');
+});
+
+it.each(["audio", "video"] as const)("keeps %s unmounted while checking and when unsupported", (kind) => {
+  const probe = vi.spyOn(playback, "useMediaPlayback");
+  try {
+    for (const supported of [undefined, false]) {
+      probe.mockReturnValue(supported);
+      for (const framed of [false, true]) {
+        const html = inline({ kind, path: "clip", size: 100, ticket: "ticket", canOpen: true }, "/file/ticket", framed);
+        expect(html).not.toMatch(/<(?:audio|video|iframe)\b/);
+        expect(html).toContain("Open with system app");
+      }
+    }
+    expect(probe).toHaveBeenCalledWith(true);
+  } finally {
+    probe.mockRestore();
+  }
 });
