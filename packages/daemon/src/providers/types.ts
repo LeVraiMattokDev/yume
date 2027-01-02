@@ -36,7 +36,7 @@ export type ProviderEvent =
       diff?: string;
     }
   /** Tool output may be unabridged for accounting. `unconfirmed` closes the display without proof of execution. */
-  | { type: "tool.end"; toolId: string; output?: string; isError?: boolean; warning?: boolean; diff?: string; unconfirmed?: boolean }
+  | { type: "tool.end"; toolId: string; imageSources?: string[]; output?: string; isError?: boolean; warning?: boolean; diff?: string; unconfirmed?: boolean }
   /** The provider refused this call before executing it. */
   | { type: "tool.skipped"; toolId: string }
   /** `cumulative`: API time, cost and split per model count the whole session, not this turn alone. */

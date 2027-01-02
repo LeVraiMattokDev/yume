@@ -1,3 +1,4 @@
+import { imageResult } from "./images.ts";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, platform } from "node:os";
 import { join } from "node:path";
@@ -130,8 +131,9 @@ export class GeminiStreamParser implements LineParser {
         const toolId = String(obj.tool_id);
         this.openTools.delete(toolId);
         const err = obj.error as { message?: string } | undefined;
-        const output = typeof obj.output === "string" ? obj.output : err?.message;
-        out.push({ type: "tool.end", toolId, output, isError: obj.status === "error", unconfirmed: ["declined", "rejected", "skipped"].includes(String(obj.status)) || undefined });
+        const images = imageResult(obj.output);
+        const output = images?.output ?? (typeof obj.output === "string" ? obj.output : err?.message);
+        out.push({ type: "tool.end", toolId, imageSources: images?.imageSources, output, isError: obj.status === "error", unconfirmed: ["declined", "rejected", "skipped"].includes(String(obj.status)) || undefined });
         break;
       }
       case "error":

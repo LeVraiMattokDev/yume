@@ -318,6 +318,8 @@ export const en = {
     rewind: "Rewind",
     steps: (n: number) => (n === 1 ? "1 step" : `${n} steps`),
     stepsFailed: (n: number) => `${n} failed`,
+    imageUnavailable: "Image unavailable",
+    openRemoteImage: "Open external image",
     stepsWarned: (n: number) => (n === 1 ? "1 warning" : `${n} warnings`),
     /** What the agent did, joined by commas into one line: "Read 2 files, ran 1 command". */
     did: {

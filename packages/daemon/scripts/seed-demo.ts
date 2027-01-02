@@ -53,6 +53,11 @@ const thread = (p: Record<string, unknown>) => call<Thread>("threads.create", { 
 const yume = await call<{ id: string }>("projects.create", { name: "yume", path: projectRoot });
 await call("projects.create", { name: "portfolio", path: secondProject });
 
+if (process.env.YUME_DEMO_IMAGES === "1") {
+  const images = await thread({ projectId: yume.id, providerId: "mock", model: "moon", title: "Image preview" });
+  await turn(images.id, "Inspect the Yume home screenshot");
+}
+
 // A thread isolated in its worktree, with real changes to review in the Git panel.
 const iso = await thread({ projectId: yume.id, providerId: "mock", model: "moon", workspace: "worktree", title: "xterm.js terminal panel" });
 await turn(iso.id, "Set up the thread's xterm.js terminal panel");

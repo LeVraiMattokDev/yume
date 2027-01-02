@@ -1,3 +1,4 @@
+import { imageResult, readImages } from "./images.ts";
 import { readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import type { ExecutionMode, McpServerConfig, ToolCategory, TurnUsage } from "@yume/protocol";
@@ -167,8 +168,15 @@ export class AcpUpdateMapper {
     const unconfirmed = ["declined", "rejected", "skipped", "cancelled", "canceled"].includes(String(status));
     if ((status === "completed" || status === "failed" || unconfirmed) && !state.done) {
       state.done = true;
-      const output = outputOf(u);
-      this.emit({ type: "tool.end", toolId, output: output ? (category === "command" ? output : truncate(output)) : undefined, isError: status !== "completed", unconfirmed, ...(diff ? { diff } : {}) });
+      const blocks = imageResult(call.content) ?? imageResult(call.rawOutput);
+      const imageSources = blocks?.imageSources ?? (category === "read" ? readImages(call.rawInput, call.locations) : undefined);
+      const output = blocks ? outputOf({ ...call, rawOutput: undefined }) || blocks.output : outputOf(u);
+      // A completed call can stay in the mapper for the rest of the turn.
+      if (blocks) {
+        delete state.call.content;
+        delete state.call.rawOutput;
+      }
+      this.emit({ type: "tool.end", toolId, imageSources, output: output ? (category === "command" ? output : truncate(output)) : undefined, isError: status !== "completed", unconfirmed, ...(diff ? { diff } : {}) });
     }
   }
 

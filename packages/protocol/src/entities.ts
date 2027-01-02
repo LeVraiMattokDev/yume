@@ -143,6 +143,8 @@ export type MessageRole = "user" | "assistant" | "system";
 /** Tool call family, used to pick the right activity block in the UI. */
 export type ToolCategory = "command" | "read" | "edit" | "search" | "web" | "mcp" | "agent" | "plan" | "other";
 
+export type ToolImage = { kind: "project" | "attachment"; path: string } | { kind: "remote"; url: string } | { kind: "unavailable" };
+
 export type MessagePart =
   | { kind: "text"; text: string }
   /** A message to a Baku that the user did not type: one of its routines, or another Baku. */
@@ -161,6 +163,7 @@ export type MessagePart =
       title: string;
       input?: unknown;
       output?: string;
+      images?: ToolImage[];
       /** Unified diff for file edits, when the provider supplies it or it can be inferred. */
       diff?: string;
       status: "running" | "done" | "error";

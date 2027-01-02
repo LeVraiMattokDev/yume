@@ -369,6 +369,8 @@ export const es: Messages = {
     rewind: "Rebobinar",
     steps: (n) => (n === 1 ? "1 paso" : `${n} pasos`),
     stepsFailed: (n) => (n === 1 ? "1 fallido" : `${n} fallidos`),
+    imageUnavailable: "Imagen no disponible",
+    openRemoteImage: "Abrir imagen externa",
     stepsWarned: (n) => (n === 1 ? "1 aviso" : `${n} avisos`),
     did: {
       read: (n) => (n === 1 ? "1 archivo leído" : `${n} archivos leídos`),
