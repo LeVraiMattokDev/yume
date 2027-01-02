@@ -1,3 +1,4 @@
+import { redPng, bluePng } from "./fixtures/images.ts";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -41,8 +42,8 @@ describe("selected Git changes", () => {
 
   it("uses the staged bytes for an image and refuses to discard either copy when saving a worktree", async () => {
     const file = join(repo, "image.png");
-    const original = Buffer.from([0, 1, 2]);
-    const staged = Buffer.from([0, 3, 4]);
+    const original = redPng;
+    const staged = bluePng;
     writeFileSync(file, original);
     run("add", "-A");
     run("commit", "-qm", "Initial");
@@ -145,13 +146,13 @@ describe("selected Git changes", () => {
 
   it("previews only the removed version of a file kept on disk with git rm --cached", async () => {
     const file = join(repo, "image.png");
-    const original = Buffer.from([0, 1, 2]);
+    const original = redPng;
     writeFileSync(file, original);
     run("add", "-A");
     run("commit", "-qm", "Initial");
     const beforeCommit = run("rev-parse", "HEAD");
     run("rm", "--cached", "image.png");
-    writeFileSync(file, Buffer.from([0, 3, 4]));
+    writeFileSync(file, bluePng);
     const before = state();
     const patch = await gitDiff(repo, "image.png", { images: true });
     expect(patch.diff).toContain("deleted file mode");

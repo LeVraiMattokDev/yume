@@ -1,4 +1,4 @@
-import { imageResult } from "./images.ts";
+import { commandImages, imageResult } from "./images.ts";
 import type { ExecutionMode, ProviderQuota, QuotaWindow, QuotaWindowKind, ToolCategory, TurnUsage } from "@yume/protocol";
 import { FREE_TOOLS } from "../mcp/free-tools.ts";
 import { AcpConnection, type AcpLaunch } from "./acp-agent.ts";
@@ -225,8 +225,9 @@ export class CodexItemMapper {
         if (completed) {
           const unconfirmed = ["declined", "rejected", "skipped"].includes(item.status);
           const failed = item.status === "failed" || unconfirmed || (typeof item.exitCode === "number" && item.exitCode !== 0);
-          const output = typeof item.aggregatedOutput === "string" ? item.aggregatedOutput : item.status === "declined" ? "Declined" : undefined;
-          this.end(id, { output: output === undefined || category === "command" ? output : truncate(output), isError: failed, unconfirmed });
+          const images = commandImages(item);
+          const output = images.output ?? (item.status === "declined" ? "Declined" : undefined);
+          this.end(id, { imageSources: images.imageSources, output: output === undefined || category === "command" ? output : truncate(output), isError: failed, unconfirmed });
         }
         return;
       }
@@ -261,7 +262,7 @@ export class CodexItemMapper {
       }
       case "imageView":
         this.tool(id, "image_view", `Image · ${pathFrom(this.cwd, String(item.path ?? ""))}`, "read", { path: item.path });
-        if (completed) this.end(id, {});
+        if (completed) this.end(id, { imageSources: [String(item.path ?? "")] });
         return;
       case "contextCompaction":
         if (!completed) this.compacted = undefined;

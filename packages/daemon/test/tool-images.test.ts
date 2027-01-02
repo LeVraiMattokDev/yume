@@ -155,3 +155,17 @@ it("uses the guarded preview reader for missing, oversized and escaping paths", 
   await expect(readPreview(cwd, "deleted.png")).rejects.toThrow("not found");
   expect(await readPreview(cwd, "large.png")).toMatchObject({ kind: "large" });
 });
+
+it("keeps structured Codex Run images out of the command input and preserves text", () => {
+  const item = { type: "command_execution", id: "run", command: "render", aggregated_output: [{ type: "text", text: "done" }, image] };
+  const events = new CodexJsonParser().push(JSON.stringify({ type: "item.completed", item }));
+  expect(events[1]).toMatchObject({ type: "tool.end", output: "done", imageSources: [inline] });
+  expect(JSON.stringify(events[0])).not.toContain(data);
+});
+
+it("sniffs project and inline images and rejects disguised text", async () => {
+  writeFileSync(join(cwd, "wrong.jpg"), Buffer.from(data, "base64"));
+  expect(await readPreview(cwd, "wrong.jpg")).toMatchObject({ dataUrl: inline });
+  expect(save([`data:image/jpeg;base64,${data}`])[0]).toMatchObject({ kind: "attachment", path: expect.stringMatching(/\.png$/) });
+  expect(save(["data:image/png;base64,SGVsbG8="])).toEqual([{ kind: "unavailable" }]);
+});

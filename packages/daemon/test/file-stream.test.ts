@@ -177,7 +177,8 @@ it("serves only script-free, same-origin media frames for live tickets", async (
     ["photo.png", "img", "img-src"],
     ["paper.pdf", "object", "object-src"],
   ] as const) {
-    if (tag !== "video") writeFileSync(join(cwd, file), "0123456789");
+    // A JPEG under a PNG name keeps the same range fixture after its signature.
+    if (tag !== "video") writeFileSync(join(cwd, file), tag === "img" ? Buffer.from("ffd8ff33343536373839", "hex") : "0123456789");
     const client = {};
     const result = await streams.view(client, "one", file);
     if (!("ticket" in result)) throw new Error("Missing ticket");
@@ -195,6 +196,7 @@ it("serves only script-free, same-origin media frames for live tickets", async (
     const relative = /(?:src|data)="([^"]+)"/.exec(html)![1]!;
     const range = await fetch(new URL(relative, url), { headers: { Range: "bytes=3-5" } });
     expect(range.status).toBe(206);
+    if (tag === "img") expect(range.headers.get("content-type")).toBe("image/jpeg");
     expect(range.headers.get("content-security-policy")!.split("; ")).toContain(tag === "object" ? ancestors : "frame-ancestors 'none'");
     expect(await range.text()).toBe("345");
     streams.revoke(client);

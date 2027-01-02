@@ -4,7 +4,7 @@ import { pipeline } from "node:stream/promises";
 import { fileType, type FileView } from "@yume/protocol";
 import { TAURI_ORIGINS, type DaemonConfig } from "./config.ts";
 import { canOpenDocument } from "./file-system.ts";
-import { textPreview, withExternal, withView, type AuthorizeFile, type FileRoots, type ViewReader } from "./files.ts";
+import { previewType, textPreview, withExternal, withView, type AuthorizeFile, type FileRoots, type ViewReader } from "./files.ts";
 
 interface Grant {
   session: object;
@@ -76,9 +76,9 @@ export class FileStreams {
   view(session: object, threadId: string, path: string, authorize?: AuthorizeFile): Promise<FileView> {
     const roots = this.roots(threadId);
     return withView<FileView>(roots, path, authorize, async (at, handle, size, inline) => {
-      const type = fileType(at.real);
       const canOpen = canOpenDocument(at.real, Boolean((await handle.stat()).mode & 0o111));
       if (inline) return { path: at.path, size, canOpen, ...inline };
+      const type = at.external ? fileType(at.real) : await previewType(handle, size, at.real);
       if (!type) return { ...await textPreview(handle, at.path, size), canOpen };
       if (type.kind === "binary") return { path: at.path, size, canOpen, kind: type.kind };
       const ticket = randomBytes(32).toString("hex");
@@ -107,12 +107,12 @@ export class FileStreams {
     if (frame) return previewPage(ticket, grant.mime, this.ancestors, req, res);
     if (pdf !== (grant.mime === "application/pdf")) return res.writeHead(401).end();
     try {
-      const serve: ViewReader<void> = async (at, handle, size) => {
+      const serve: ViewReader<void> = async (at, handle, size, inline) => {
         if (this.revoked.has(grant.session) || this.grants.get(ticket) !== grant || grant.expires <= Date.now()) {
           res.writeHead(401).end();
           return;
         }
-        if (at.real !== grant.real) throw new Error("File changed");
+        if (inline || at.real !== grant.real) throw new Error("File changed");
         grant.expires = Date.now() + lifetime;
         // A nested PDF checks every ancestor, including the outer desktop app.
         if (pdf) {

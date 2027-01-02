@@ -1,3 +1,4 @@
+import { redPng, bluePng } from "./fixtures/images.ts";
 import { execFileSync, spawn } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
@@ -304,20 +305,30 @@ describe("git actions", () => {
   });
 
   it("gives both versions of an image, committed or not", async () => {
-    const image = (text: string) => Buffer.from(`\0${text}`);
-    const url = (text: string) => `data:image/png;base64,${image(text).toString("base64")}`;
+    const url = (bytes: Buffer) => `data:image/png;base64,${bytes.toString("base64")}`;
     const file = join(repo, "a.png");
     const read = async () => (await gitDiff(repo, "a.png", { images: true })).images;
-    writeFileSync(file, image("one"));
-    expect(await read()).toEqual({ after: url("one") });
+    writeFileSync(file, redPng);
+    expect(await read()).toEqual({ after: url(redPng) });
     await gitCommit(repo, "image");
-    writeFileSync(file, image("two"));
-    expect(await read()).toEqual({ before: url("one"), after: url("two") });
+    writeFileSync(file, bluePng);
+    expect(await read()).toEqual({ before: url(redPng), after: url(bluePng) });
     expect((await gitDiff(repo, "a.png")).images).toBeUndefined();
     await gitCommit(repo, "other image");
-    expect((await gitDiffBetween(repo, "a.png", "HEAD^", "HEAD", { images: true })).images).toEqual({ before: url("one"), after: url("two") });
+    expect((await gitDiffBetween(repo, "a.png", "HEAD^", "HEAD", { images: true })).images).toEqual({ before: url(redPng), after: url(bluePng) });
     rmSync(file);
-    expect(await read()).toEqual({ before: url("two") });
+    expect(await read()).toEqual({ before: url(bluePng) });
+  });
+
+  it("sniffs each committed version independently of the image extension", async () => {
+    const path = "v6f.jpg";
+    const file = join(repo, path);
+    writeFileSync(file, redPng);
+    await gitCommit(repo, "Add mislabeled PNG");
+    writeFileSync(file, Buffer.from("\0not an image"));
+    await gitCommit(repo, "Replace image with binary data");
+    const patch = await gitDiffBetween(repo, path, "HEAD^", "HEAD", { images: true });
+    expect(patch.images).toEqual({ before: `data:image/png;base64,${redPng.toString("base64")}`, after: undefined });
   });
 
   it("limits diffs from the worktree and commits to complete UTF-8 lines", async () => {

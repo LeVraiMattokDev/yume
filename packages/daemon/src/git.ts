@@ -7,7 +7,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import { setTimeout as wait } from "node:timers/promises";
 import type { EditorId, GitDiff, GitFileChange, GitFileStatus, GitLogEntry, GitOverview, GitStatus, Thread, ThreadWorktree } from "@yume/protocol";
 import { fileId } from "./file-id.ts";
-import { imageType, MAX_IMAGE_BYTES, readPreview } from "./files.ts";
+import { imageType, MAX_IMAGE_BYTES, previewImageType, readPreview } from "./files.ts";
 import { workingRevision } from "./git-revision.ts";
 import { childEnv, killTree, resolveCommand, spawnCommand } from "./providers/process.ts";
 
@@ -734,7 +734,10 @@ async function imagesOf(top: string, path: string, diff: string, type: string, f
   const committed = async (hash: string) => {
     if (/^0+$/.test(hash)) return undefined;
     const { stdout, stdoutTruncated } = await git(top, ["cat-file", "blob", hash], { maxStdoutBytes: MAX_IMAGE_BYTES, encoding: "base64", env: LOCAL_OBJECTS });
-    return stdoutTruncated ? undefined : `data:${type};base64,${stdout}`;
+    if (stdoutTruncated) return undefined;
+    // Decode only the header. Each side of a diff may have a different format.
+    const mime = previewImageType(Buffer.from(stdout.slice(0, 24), "base64"), type);
+    return mime && `data:${mime};base64,${stdout}`;
   };
   const onDisk = async () => /^0+$/.test(after!) ? undefined : (await readPreview(top, path).catch(() => null))?.dataUrl;
   const [old, now] = await Promise.all([committed(before!), from === "disk" ? onDisk() : committed(after!)]);

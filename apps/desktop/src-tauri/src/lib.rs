@@ -10,6 +10,7 @@ use tauri::Manager;
 
 mod appshot;
 mod dictation;
+mod media;
 pub mod vault;
 
 /// Connection info for the local daemon, written by the daemon to `~/.yume/daemon.json`.
@@ -360,6 +361,7 @@ pub fn run() {
         .manage(dictation::Dictation::default())
         .invoke_handler(tauri::generate_handler![
             local_daemon_info,
+            media::media_playback_supported,
             ensure_local_daemon,
             stop_local_daemon,
             check_nightly,

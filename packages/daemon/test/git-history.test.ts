@@ -1,3 +1,4 @@
+import { redPng as png } from "./fixtures/images.ts";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -59,7 +60,6 @@ describe("commit history over the WebSocket", () => {
 
   it("reads the initial commit, including an image, without touching the index or the working tree", async () => {
     expect(await client.call("git.log", { threadId })).toEqual([]);
-    const png = Buffer.from([137, 80, 78, 71, 0, 1, 2]);
     writeFileSync(join(repo, "cover.png"), png);
     writeFileSync(join(repo, "one file.txt"), "hello\nworld\n");
     const hash = commit(repo, "First commit with spaces");

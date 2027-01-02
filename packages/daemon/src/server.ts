@@ -37,7 +37,7 @@ import type { ThreadService } from "./threads.ts";
 import { probePage } from "./browser.ts";
 import { FileStreams } from "./file-stream.ts";
 import { systemFile } from "./file-system.ts";
-import { externalImagePath, listFolder, readPreview, withExternal, type FileRoots } from "./files.ts";
+import { externalPath, listFolder, readPreview, withExternal, type FileRoots } from "./files.ts";
 import { findFiles, invalidateFileIndex } from "./find-files.ts";
 import { serveFrame } from "./frame.ts";
 import { sessionFor } from "./handoff.ts";
@@ -132,7 +132,7 @@ export function fileHandlers(roots: (id: string) => FileRoots, streams: FileStre
     "files.read": async (p: FileRequest, session: Pick<Session, "device">) => {
       const base = roots(p.threadId);
       if (!isAbsolute(p.path)) return readPreview(base.cwd, p.path);
-      const path = externalImagePath(p.path);
+      const path = externalPath(p.path);
       if (!path) throw new RpcError("bad_request", "Path outside the project");
       return withExternal(base.dataDir, path, authorize(p.threadId, session), async (_, _handle, size, inline) => {
         if (inline?.kind !== "image") throw new RpcError("bad_request", "Path outside the project");
