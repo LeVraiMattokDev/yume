@@ -183,6 +183,13 @@ export class Store {
     return this.db.select().from(messages).where(eq(messages.threadId, threadId)).orderBy(asc(messages.createdAt), sql`rowid`).all();
   }
 
+  /** Narrow candidates before decoding JSON. Only structured tool parts can authorize a read. */
+  imageMessages(threadId: string, path: string) {
+    return this.db.select({ id: messages.id, parts: messages.parts }).from(messages)
+      .where(and(eq(messages.threadId, threadId), eq(messages.role, "assistant"), sql`instr(${messages.parts}, ${JSON.stringify(path)}) > 0`))
+      .all();
+  }
+
   getMessage(threadId: string, messageId: string): Message | undefined {
     return this.db
       .select()

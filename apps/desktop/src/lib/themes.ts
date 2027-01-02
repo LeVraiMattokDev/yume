@@ -10,7 +10,7 @@ export type ThemeInfo = {
   dark: boolean;
   /** The painting's mean color: fills the window until the painting is decoded. */
   background: string;
-  /** The painting's zenith: deepens the clouds under the sidebar so its list stays readable. */
+  /** Opaque sidebar color taken from the painting's zenith. */
   shade: string;
 };
 

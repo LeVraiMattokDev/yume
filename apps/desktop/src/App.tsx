@@ -28,6 +28,7 @@ import { usePhone } from "./lib/phone.ts";
 import { preferences } from "./lib/preferences.ts";
 import { usePresence, useLingering } from "./lib/presence.ts";
 import { isServedApp } from "./lib/served-app.ts";
+import { themeInfo } from "./lib/themes.ts";
 import { startUpdateChecks } from "./lib/updater.ts";
 import { archiveOnScreen } from "./state/archive.ts";
 import { useArtifacts, useArtifactSync } from "./state/artifacts.ts";
@@ -135,7 +136,6 @@ export function App() {
   useArtifactSync();
   useWake();
   const phone = usePhone();
-  const phoneList = useApp((s) => s.phoneList);
   useVisibleHeight();
 
   const withBakus = den || Boolean(thread?.bakuId);
@@ -320,8 +320,7 @@ export function App() {
     document.documentElement.style.setProperty("--sidebar-width", `${sidebarWidth}px`);
   }, [sidebarWidth]);
 
-  // On a phone the list takes the whole screen, shaded all over; what is open has the sky to itself.
-  const shade = phone ? (phoneList ? windowWidth : 0) : sidebarWidth;
+  const sidebarColor = themeInfo(theme).shade;
 
   const view = (
     <ErrorBoundary place={activeThreadId ?? comparison?.id ?? String(den)}>
@@ -344,7 +343,7 @@ export function App() {
   return (
     // Clip, not hidden: the sky is wider than a phone, and WebKit slides what is hidden as a field takes the focus.
     <div data-chat-background={chatBackground} className="relative h-full overflow-clip">
-      <Sky theme={theme} shade={bootState === "ready" ? shade : 0} />
+      <Sky theme={theme} />
       <div className="relative h-full">
         {bootState === "resolving" ? (
           <div className="grid h-full place-items-center">
@@ -353,13 +352,13 @@ export function App() {
         ) : bootState === "no-daemon" ? (
           <Suspense fallback={null}>{isServedApp() ? <PairScreen /> : <ConnectScreen />}</Suspense>
         ) : phone ? (
-          <PhoneShell header={Boolean(thread)}>{view}</PhoneShell>
+          <PhoneShell sidebarColor={sidebarColor} header={Boolean(thread)}>{view}</PhoneShell>
         ) : (
           <div
             style={{ gridTemplateColumns: withTools ? `${sidebarWidth}px minmax(0,1fr) auto` : `${sidebarWidth}px minmax(0,1fr)` }}
             className="clairiere grid h-full"
           >
-            <div inert={covered} className="relative h-full min-h-0 min-w-0">
+            <div inert={covered} style={{ backgroundColor: sidebarColor }} className="relative h-full min-h-0 min-w-0">
               <DesktopSidebar compact={compact} onToggle={toggleSidebar} />
               {!compact && (
                 <div

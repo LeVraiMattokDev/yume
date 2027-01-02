@@ -5,8 +5,8 @@
  * a pending approval, sub-agents (done, failed, working), archived threads, an interface in the chat,
  * a designed artifact, MCP servers and Bakus.
  */
-import { existsSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, realpathSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import Database from "better-sqlite3";
 import WebSocket from "ws";
@@ -56,6 +56,14 @@ await call("projects.create", { name: "portfolio", path: secondProject });
 if (process.env.YUME_DEMO_IMAGES === "1") {
   const images = await thread({ projectId: yume.id, providerId: "mock", model: "moon", title: "Image preview" });
   await turn(images.id, "Inspect the Yume home screenshot");
+}
+
+if (process.env.YUME_DEMO_IMAGES === "external") {
+  const dir = mkdtempSync(join(realpathSync(tmpdir()), "yume-review-crops-"));
+  const path = join(dir, "home.webp");
+  copyFileSync(join(import.meta.dirname, "../../../docs/screenshots/01-home.webp"), path);
+  const images = await thread({ projectId: yume.id, providerId: "mock", model: "moon", title: "External image preview" });
+  await turn(images.id, `Inspect the temporary screenshot at ${path}`);
 }
 
 // A thread isolated in its worktree, with real changes to review in the Git panel.

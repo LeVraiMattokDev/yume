@@ -331,6 +331,18 @@ export class TurnRunner {
     return live ? saved.map((m) => (m.id === live.id ? live : m)) : saved;
   }
 
+  hasExternalImage(threadId: string, path: string): boolean {
+    const contains = (parts: Message["parts"]) => parts.some((part) =>
+      part.kind === "tool" && part.status === "done" && part.images?.some((image) => image.kind === "external" && image.path === path));
+    // The live part is published before the debounced SQLite save.
+    const live = this.running.get(threadId)?.assembler?.message;
+    if (live && contains(live.parts)) return true;
+    for (const saved of this.store.imageMessages(threadId, path)) {
+      if (saved.id !== live?.id && contains(saved.parts)) return true;
+    }
+    return false;
+  }
+
   /** The thread's latest assistant message, preferring the live streaming reply if any. */
   lastAssistantMessage(threadId: string): Message | undefined {
     const live = this.running.get(threadId)?.assembler?.message;

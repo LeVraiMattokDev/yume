@@ -120,8 +120,9 @@ export function PreviewPane({ target, preview, src, framed, version, active = tr
         <strong className="max-w-full truncate">{name}</strong>
         <span className="text-xs">{t.files.binary}</span>
       </div>
-    ) : src && active && <Media key={src} framed={framed} kind={preview.kind} src={src} name={name} />;
-  const actions = here && file && (
+    ) : "dataUrl" in preview ? active && <Media key={preview.path} kind="image" src={preview.dataUrl} name={name} />
+    : src && active && <Media key={src} framed={framed} kind={preview.kind} src={src} name={name} />;
+  const actions = here && file && !("dataUrl" in file) && (
     <div className="flex flex-wrap justify-end gap-2">
       <SoftButton onClick={() => system("reveal")}><IconFolder width={16} height={16} />{t.files.showFolder}</SoftButton>
       {file.canOpen && <SoftButton onClick={() => system("open")}><IconExternal width={16} height={16} />{t.files.openSystem}</SoftButton>}

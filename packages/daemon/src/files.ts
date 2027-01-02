@@ -94,7 +94,7 @@ export async function locate(root: string, rel: string): Promise<Located> {
   return { base, path: parts.join("/"), real: chain.at(-1)!, chain };
 }
 
-function inside(base: string, target: string): boolean {
+export function inside(base: string, target: string): boolean {
   const r = relative(base, target);
   return r === "" || (!isAbsolute(r) && r !== ".." && !r.startsWith(`..${sep}`));
 }
@@ -191,6 +191,40 @@ export async function readPreview(root: string, rel: string): Promise<FilePrevie
   });
 }
 
+/** Restrict the exception to native absolute paths and supported raster formats. */
+export function externalImagePath(file: string): string | undefined {
+  if (!isAbsolute(file) || file.includes("\0") || file.split(/[/\\]/).includes("..") || /^[/\\]{2}/.test(file)) return;
+  if (sep === "\\" && !/^[a-z]:[/\\][^:]*$/i.test(file)) return;
+  const path = resolve(file);
+  if (["image/png", "image/apng", "image/jpeg", "image/gif", "image/webp", "image/avif"].includes(imageType(path) ?? "")) return path;
+}
+
+function matchesImage(bytes: Buffer, mime: string) {
+  const tag = (start: number, end: number) => bytes.toString("latin1", start, end);
+  switch (mime) {
+    case "image/png":
+    case "image/apng": return tag(0, 8) === "\x89PNG\r\n\x1a\n";
+    case "image/jpeg": return tag(0, 3) === "\xff\xd8\xff";
+    case "image/gif": return ["GIF87a", "GIF89a"].includes(tag(0, 6));
+    case "image/webp": return tag(0, 4) === "RIFF" && tag(8, 12) === "WEBP" && ["VP8 ", "VP8L", "VP8X"].includes(tag(12, 16));
+    case "image/avif": return tag(4, 8) === "ftyp" && ["avif", "avis"].includes(tag(8, 12));
+    default: return false;
+  }
+}
+
+/** Caller has authorized this exact normalized path. Reject symlinks, including parent folders. */
+export async function readExternalImage(path: string) {
+  const mime = imageType(path);
+  const entry = await lstat(path).catch(() => null);
+  if (!mime || !entry?.isFile() || (await realpath(path).catch(() => null)) !== path) throw outside();
+  return retry(() => withFile(path, path, async (handle, size) => {
+    if (size > MAX_IMAGE_BYTES) throw outside();
+    const bytes = await readStart(handle, size);
+    if (bytes.length !== size || !matchesImage(bytes, mime)) throw outside();
+    return { kind: "image" as const, path, size, dataUrl: `data:${mime};base64,${bytes.toString("base64")}` };
+  }));
+}
+
 export async function textPreview(handle: FileHandle, path: string, size: number) {
   const bytes = await readStart(handle, Math.min(size, MAX_TEXT_BYTES));
   if (isBinary(bytes)) return { path, size, kind: "binary" as const };
@@ -202,6 +236,13 @@ export async function textPreview(handle: FileHandle, path: string, size: number
 export interface FileRoots {
   cwd: string;
   attachments: string;
+}
+
+/** Only a valid absolute path outside both viewer roots can request a tool image. */
+export class OutsideView extends RpcError {
+  constructor(readonly path: string) {
+    super("bad_request", "Path outside the project");
+  }
 }
 
 /** Raw paths from the explorer stay literal. File URLs are decoded once, before checking segments. */
@@ -224,7 +265,7 @@ export async function locateView({ cwd, attachments }: FileRoots, path: string):
     const base = await realpath(root).catch(() => null);
     if (base && inside(base, path)) return locate(base, relative(base, path));
   }
-  throw outside();
+  throw new OutsideView(path);
 }
 
 export function withView<T>(roots: FileRoots, path: string, use: (at: Located, handle: FileHandle, size: number) => Promise<T>) {

@@ -136,13 +136,13 @@ it("passes Windows Explorer one verbatim selection argument", () => {
 
 it("allows paired reads and views but restricts system actions to local owners", async () => {
   const roots = () => ({ cwd, attachments });
-  const local = fileHandlers(roots, streams, "local");
+  const local = fileHandlers(roots, streams, "local", () => false);
   const paired = { device: "phone" };
   const request = { threadId: "one", path: "code.ts", action: "open" as const };
-  expect(await local["files.read"](request)).toMatchObject({ kind: "text" });
+  expect(await local["files.read"](request, paired)).toMatchObject({ kind: "text" });
   expect(await local["files.view"](request, paired)).toMatchObject({ kind: "text", canOpen: false });
   expect(() => local["files.system"](request, paired)).toThrow(/Only from the computer/);
-  expect(() => fileHandlers(roots, streams, "remote")["files.system"](request, { device: null })).toThrow(/running Yume/);
+  expect(() => fileHandlers(roots, streams, "remote", () => false)["files.system"](request, { device: null })).toThrow(/running Yume/);
   await expect(local["files.system"](request, { device: null })).rejects.toThrow(/cannot be opened/);
 });
 
