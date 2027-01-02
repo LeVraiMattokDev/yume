@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { cx } from "@yume/ui";
 import type { ModelUsage, UsageReport } from "@yume/protocol";
@@ -144,7 +144,9 @@ function BreakdownRow({ row, rank, narrow, metric, whole, widest, report, agentN
   const agent = model ? agentName(model.providerId) : "";
 
   // Some WebKit versions ignore position:relative on tr. A stretched ::after can cover the whole panel.
-  const show = () => {
+  const show = (e: MouseEvent<HTMLTableRowElement>) => {
+    // A descendant portal bubbles through React even when its target is outside this row.
+    if (!e.currentTarget.contains(e.target as Node)) return;
     // A cell click (or a button click in WebKit) need not focus the button. Modal returns focus here.
     trigger.current?.focus({ preventScroll: true });
     setOpen(true);

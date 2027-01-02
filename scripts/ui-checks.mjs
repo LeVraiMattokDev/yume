@@ -496,7 +496,8 @@ async function modelChecks(page, screen, locale) {
       await detail.waitFor();
       const chart = detail.getByRole("slider");
       check((await chart.getAttribute("aria-label"))?.startsWith(label + ","), `${tag}: wrong usage chart`);
-      await chart.focus();
+      await chart.click();
+      check(await detail.evaluate((el) => el.contains(document.activeElement)), `${tag}: chart click moved focus outside details`);
       for (const key of ["Tab", "Shift+Tab"]) {
         await page.keyboard.press(key);
         check(await detail.evaluate((el) => el.contains(document.activeElement)), `${tag}: ${key} escaped details`);
@@ -505,6 +506,8 @@ async function modelChecks(page, screen, locale) {
       else if (action === "outside") await page.mouse.click(10, 10);
       else await page.keyboard.press("Escape");
       await detail.waitFor({ state: "detached" });
+      await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 0)));
+      check(!(await detail.count()) && !(await rows.locator('button[aria-expanded="true"]').count()), `${tag}: model reopened after dismissal`);
       check(await trigger.evaluate((el) => el === document.activeElement), `${tag}: focus did not return to the model`);
       await agents.click();
       const list = page.getByRole("listbox").filter({ has: page.getByRole("option", { name: await agents.innerText(), exact: true }) });

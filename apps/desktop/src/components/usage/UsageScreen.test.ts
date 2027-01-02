@@ -1,10 +1,14 @@
 /** @vitest-environment happy-dom */
-import type { UsagePeriod } from "@yume/protocol";
+import type { UsagePeriod, UsageReport } from "@yume/protocol";
 import { act, createElement } from "react";
+import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { formatUsd } from "../../lib/format.ts";
+import { summarize } from "../../lib/usage.ts";
 import { getState, set } from "../../state/store.ts";
+import * as marks from "../AgentMark.tsx";
+import { Breakdown } from "./Breakdown.tsx";
 import { UsageScreen } from "./UsageScreen.tsx";
 
 vi.mock("../../state/store.ts", async (original) => {
@@ -159,14 +163,23 @@ it.each(["cost", "tokens"])("opens only the clicked model in %s and releases Usa
       expect(detail.textContent).toContain(formatUsd(selected.costUsd));
       expect(detail.contains(document.activeElement)).toBe(true);
       expect(detail.querySelector("tbody td")?.textContent).toBe(String(selected.inputTokens));
-      expect(detail.querySelector('[role="slider"]')?.getAttribute("aria-label")).toContain(selected.label);
+      const chart = detail.querySelector<HTMLElement>('[role="slider"]')!;
+      expect(chart.getAttribute("aria-label")).toContain(selected.label);
+      await act(async () => {
+        chart.focus();
+        chart.click();
+      });
+      expect(document.activeElement).toBe(chart);
+      expect(detail.isConnected).toBe(true);
       if (dismiss === "escape") await escape();
       else if (dismiss === "outside") {
         await act(async () => {
           detail.parentElement!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
         });
       } else await act(async () => detail.querySelector<HTMLButtonElement>('button[aria-label="Close"]')!.click());
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
       expect(detail.isConnected).toBe(false);
+      expect(document.querySelectorAll('[role="dialog"][aria-modal="true"]')).toHaveLength(1);
       expect(host.querySelector('tbody button[aria-expanded="true"]')).toBeNull();
       expect(document.activeElement).toBe(trigger);
       expect(getState().screen).toBe("usage");
@@ -185,5 +198,42 @@ it.each(["cost", "tokens"])("opens only the clicked model in %s and releases Usa
     host.remove();
     set(before);
     localStorage.removeItem("yume.usageView");
+  }
+});
+
+it("ignores clicks from a portal owned by a row without blocking document listeners", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const outside = document.body.appendChild(document.createElement("div"));
+  // The details portal is a sibling of the row. Exercise a portal nested inside the row too.
+  const mark = vi.spyOn(marks, "AgentMark").mockImplementation(() => createPortal(createElement("button"), outside));
+  const listener = vi.fn();
+  document.addEventListener("click", listener);
+  try {
+    const report: UsageReport = {
+      period: "30d", unit: "day", starts: [0], agents: [{ providerId: "codex", turns: 1 }], pricesAsOf: "2026-12-19",
+      models: [{
+        providerId: "codex", model: "astra", label: "Astra", turns: 1, inputTokens: 10, outputTokens: 0, cacheReadTokens: 0,
+        cacheWriteTokens: 0, costUsd: null, source: null, complete: false, price: null, savedUsd: null,
+        points: [{ slice: 0, tokens: 10, costUsd: null }],
+      }],
+    };
+    await act(async () => root.render(createElement(Breakdown, {
+      report, summary: summarize(report, []), metric: "cost", agentName: (id) => id,
+    })));
+    const button = outside.querySelector("button")!;
+    button.focus();
+    await act(async () => button.click());
+    expect(listener).toHaveBeenCalledOnce();
+    expect(host.querySelector("tbody button")?.getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(button);
+  } finally {
+    document.removeEventListener("click", listener);
+    await act(async () => root.unmount());
+    mark.mockRestore();
+    outside.remove();
+    host.remove();
+    vi.unstubAllGlobals();
   }
 });
