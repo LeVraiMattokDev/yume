@@ -10,6 +10,7 @@
 import { mkdirSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright-core";
+import { waitForChatLayout } from "./chat-layout.mjs";
 import { BRANCH_THREAD, openBranchThread } from "./demo-branch.mjs";
 import { serveDemoSite } from "./demo-site.mjs";
 
@@ -88,6 +89,7 @@ async function skyPainted(page) {
 
 async function shot(page, name, opts = {}) {
   await page.waitForTimeout(opts.settle ?? 500);
+  if (opts.chatBackground) await waitForChatLayout(page, opts.chatBackground);
   await save(name, await page.screenshot({ animations: opts.animations ?? "allow" }));
 }
 
@@ -119,14 +121,14 @@ for (const theme of ["day", "dusk"]) {
   const page = await open(theme);
   await thread(page, "xterm.js terminal panel");
   await page.locator(".chat-messages [data-message]").first().waitFor();
-  await shot(page, `74-chat-solid-${theme}`);
+  await shot(page, `74-chat-solid-${theme}`, { chatBackground: "solid" });
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByRole("tab", { name: "Appearance" }).click();
   await page.getByRole("radio", { name: "Theme sky" }).click();
-  if (theme === "day") await shot(page, "75-appearance");
+  if (theme === "day") await shot(page, "75-appearance", { chatBackground: "sky" });
   await page.keyboard.press("Escape");
   await page.mouse.move(0, 0);
-  await shot(page, `76-chat-sky-${theme}`);
+  await shot(page, `76-chat-sky-${theme}`, { chatBackground: "sky" });
   await page.context().close();
 }
 

@@ -41,6 +41,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
+import { waitForChatLayout } from "./chat-layout.mjs";
 import { gitConfirmationChecks } from "./ui-git.mjs";
 import { mentionChecks } from "./ui-mentions.mjs";
 import { overviewChecks } from "./ui-overview.mjs";
@@ -2142,19 +2143,27 @@ async function commitChecks(page) {
   await context.close();
 }
 
-// The background attribute changes before the sheet and message margins settle.
-// Poll each frame so replacement transitions count, but looping indicators never block.
-async function waitForChatLayout(page, background) {
-  await page.waitForFunction((background) => {
-    const sheet = document.querySelector(`[data-chat-background="${background}"] .conversation-sheet`);
-    return sheet && !sheet.getAnimations({ subtree: true }).some((animation) =>
-      (animation.pending || animation.playState === "running") && Number.isFinite(animation.effect?.getComputedTiming().endTime)
-    );
-  }, background, { timeout: 5000 });
-}
-
-async function checkSkyHeader(sheet, tag) {
-  const { flush, square, overflow } = await sheet.evaluate((el) => {
+async function checkSkyHeader(sheet, tag, switchToSky = false) {
+  const { flush, square, overflow } = await sheet.evaluate(async (el, switchToSky) => {
+    if (switchToSky) {
+      // Measure in the mutation microtask, before a browser round trip can hide a one-frame inset.
+      const { set } = await import("/src/state/store.ts");
+      const root = el.closest("[data-chat-background]");
+      await new Promise((resolve, reject) => {
+        const observer = new MutationObserver(() => {
+          if (root.dataset.chatBackground !== "sky") return;
+          observer.disconnect();
+          clearTimeout(timeout);
+          resolve();
+        });
+        const timeout = setTimeout(() => {
+          observer.disconnect();
+          reject(new Error("Sky background was never applied"));
+        }, 5000);
+        observer.observe(root, { attributeFilter: ["data-chat-background"] });
+        set({ chatBackground: "sky" });
+      });
+    }
     const main = el.closest("main");
     const header = el.querySelector(":scope > header");
     const panel = main.getBoundingClientRect();
@@ -2168,7 +2177,7 @@ async function checkSkyHeader(sheet, tag) {
       }),
       overflow: [document.documentElement, document.body, main, el, scroll].some((node) => node.scrollWidth > node.clientWidth),
     };
-  });
+  }, switchToSky);
   check(flush && square, `${tag}: sky header must be square and span the panel at the top of the screen`);
   check(!overflow, `${tag}: horizontal overflow in the sky conversation`);
 }
@@ -2198,7 +2207,11 @@ async function checkSkyHeader(sheet, tag) {
       }
     }, { top, side, bottom });
     const layout = async (chatBackground) => {
-      await page.evaluate(async (chatBackground) => (await import("/src/state/store.ts")).set({ chatBackground }), chatBackground);
+      if (chatBackground === "sky") {
+        await checkSkyHeader(sheet, `${tag} immediately after switching`, true);
+      } else {
+        await page.evaluate(async () => (await import("/src/state/store.ts")).set({ chatBackground: "solid" }));
+      }
       await waitForChatLayout(page, chatBackground);
       return sheet.evaluate((el) => {
         const box = (selector) => {

@@ -994,6 +994,12 @@ body:has([data-panel-approvals]) .yume-backdrop:has(> .yume-panel) {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+  /* Even 0.01ms with the default transition-property: all can keep the
+     Solid inset and rounded corners for the first frame of Sky. */
+  [data-chat-background="sky"] .conversation-sheet,
+  [data-chat-background="sky"] .conversation-sheet > header {
+    transition-property: none;
+  }
   .yume-float,
   .yume-float-shadow {
     animation: none !important;
