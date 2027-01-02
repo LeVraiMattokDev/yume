@@ -4,7 +4,7 @@ import { pipeline } from "node:stream/promises";
 import { fileType, type FileView } from "@yume/protocol";
 import { TAURI_ORIGINS, type DaemonConfig } from "./config.ts";
 import { canOpenDocument } from "./file-system.ts";
-import { textPreview, withView, type FileRoots } from "./files.ts";
+import { textPreview, withExternal, withView, type AuthorizeFile, type FileRoots, type ViewReader } from "./files.ts";
 
 interface Grant {
   session: object;
@@ -13,6 +13,7 @@ interface Grant {
   real: string;
   mime: string;
   expires: number;
+  external?: { dataDir: string; authorize: AuthorizeFile };
 }
 
 type PreviewOrigins = Pick<DaemonConfig, "allowedOrigins" | "publicUrl">;
@@ -72,16 +73,19 @@ export class FileStreams {
     for (const [key, grant] of this.grants) if (grant.session === session) this.grants.delete(key);
   }
 
-  view(session: object, threadId: string, path: string): Promise<FileView> {
-    return withView<FileView>(this.roots(threadId), path, async (at, handle, size) => {
+  view(session: object, threadId: string, path: string, authorize?: AuthorizeFile): Promise<FileView> {
+    const roots = this.roots(threadId);
+    return withView<FileView>(roots, path, authorize, async (at, handle, size, inline) => {
       const type = fileType(at.real);
       const canOpen = canOpenDocument(at.real, Boolean((await handle.stat()).mode & 0o111));
+      if (inline) return { path: at.path, size, canOpen, ...inline };
       if (!type) return { ...await textPreview(handle, at.path, size), canOpen };
       if (type.kind === "binary") return { path: at.path, size, canOpen, kind: type.kind };
       const ticket = randomBytes(32).toString("hex");
       for (const [key, grant] of this.grants) if (grant.expires <= Date.now()) this.grants.delete(key);
       if (this.grants.size >= 1024) this.grants.delete(this.grants.keys().next().value!);
-      const grant = { session, threadId, path, real: at.real, mime: type.mime, expires: Date.now() + lifetime };
+      const external = at.external && authorize ? { dataDir: roots.dataDir, authorize } : undefined;
+      const grant = { external, session, threadId, path, real: at.real, mime: type.mime, expires: Date.now() + lifetime };
       // No async boundary between the final session check and publication.
       if (this.revoked.has(session)) throw new Error("Session closed");
       this.grants.set(ticket, grant);
@@ -103,7 +107,7 @@ export class FileStreams {
     if (frame) return previewPage(ticket, grant.mime, this.ancestors, req, res);
     if (pdf !== (grant.mime === "application/pdf")) return res.writeHead(401).end();
     try {
-      await withView(this.roots(grant.threadId), grant.path, async (at, handle, size) => {
+      const serve: ViewReader<void> = async (at, handle, size) => {
         if (this.revoked.has(grant.session) || this.grants.get(ticket) !== grant || grant.expires <= Date.now()) {
           res.writeHead(401).end();
           return;
@@ -136,7 +140,10 @@ export class FileStreams {
         res.writeHead(range !== undefined ? 206 : 200, { "Content-Length": end - start + 1 });
         if (!size || req.method === "HEAD") res.end();
         else await pipeline(handle.createReadStream({ start, end, autoClose: false }), res);
-      });
+      };
+      // A seek must retain the original authorization policy even if the project root changes.
+      if (grant.external) await withExternal(grant.external.dataDir, grant.real, grant.external.authorize, serve);
+      else await withView(this.roots(grant.threadId), grant.path, undefined, serve);
     } catch {
       if (!res.headersSent) res.writeHead(404).end();
       else res.destroy();

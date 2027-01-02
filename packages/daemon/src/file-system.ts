@@ -3,7 +3,7 @@ import { dirname } from "node:path";
 import { promisify } from "node:util";
 import { fileType } from "@yume/protocol";
 import { RpcError } from "./errors.ts";
-import { withView, type FileRoots } from "./files.ts";
+import { withView, type AuthorizeFile, type FileRoots } from "./files.ts";
 import { childEnv } from "./providers/process.ts";
 
 const run = promisify(execFile);
@@ -30,8 +30,8 @@ export function systemCommand(path: string, action: "reveal" | "open", executabl
   return ["gio", ["open", path]] as const;
 }
 
-export function systemFile(roots: FileRoots, path: string, action: "reveal" | "open") {
-  return withView(roots, path, async (at, handle) => {
+export function systemFile(roots: FileRoots, path: string, action: "reveal" | "open", authorize: AuthorizeFile) {
+  return withView(roots, path, authorize, async (at, handle) => {
     const [command, args, options] = systemCommand(at.real, action, Boolean((await handle.stat()).mode & 0o111));
     await run(command, args, { env: childEnv(), windowsHide: true, ...options });
     return { ok: true } as const;

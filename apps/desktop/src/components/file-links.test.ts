@@ -22,7 +22,7 @@ vi.mock("../i18n/index.ts", () => ({ useT: () => ({}) }));
 const render = (text: string) => renderToStaticMarkup(createElement(ReplyText, { text, threadId: "one", messageId: "msg", part: 0 }));
 
 it("renders local paths as buttons with the original labels", () => {
-  for (const url of ["path/to/pub-fr.mp4", "/work/pub-fr.mp4", "file:///work/pub-fr.mp4", "workspace://pub-fr.mp4", "src/a.ts:12"]) {
+  for (const url of ["~/Videos/pub-fr.mp4", "~/notes.txt", "path/to/pub-fr.mp4", "/work/pub-fr.mp4", "file:///work/pub-fr.mp4", "workspace://pub-fr.mp4", "src/a.ts:12"]) {
     const html = render("[🎬 Voir la pub en français](" + url + ")");
     expect(html).toContain('<button type="button"');
     expect(html).toContain("🎬 Voir la pub en français</button>");
@@ -80,7 +80,7 @@ it("does not fetch even an unlabeled remote Markdown image and restricts the web
 it("routes source links to Files with the review line and keeps media and attachments in the viewer", () => {
   expect(sourceLink("file:///work/src/code.ts#L8", "/work")).toEqual({ path: "src/code.ts", line: 8 });
   expect(sourceLink("README.md", "/work")?.path).toBe("README.md");
-  for (const path of ["/attachments/thread/a.txt", "photo.png", "clip.mp4", "audio.ogg", "a.pdf", "a.zip"]) {
+  for (const path of ["~/notes.txt", "file:///outside/notes.txt", "/attachments/thread/a.txt", "photo.png", "clip.mp4", "audio.ogg", "a.pdf", "a.zip"]) {
     expect(sourceLink(path, "/work")).toBeNull();
   }
   expect(sourceLink("code.ts")).toBeNull();
