@@ -97,7 +97,7 @@ function Stack({ waiting, place, overPanel, folded, asking }: { waiting: Pending
   // In a small window, the composer of the home screen comes before a message on two lines.
   const above = narrow && !inThread ? (height < 680 ? "bottom-14" : "bottom-20") : narrow || rest || unfolded ? "bottom-10" : "bottom-0";
   // The empty list still has padding. Switch the observer immediately when the last card goes away.
-  useClearance(area, shown.length ? list : counter, inThread && !beside, above);
+  useClearance(area, shown.length ? list : counter, inThread && !beside, above, shown.length);
 
   const toggle = (rest > 0 || unfolded) && (
     <button
@@ -157,7 +157,8 @@ export function useSize(ref: RefObject<HTMLElement | null>, parent = false) {
 }
 
 /** Keeps the end of the thread above the cards that cover it: `--approval-cards` pads the messages (ThreadView). */
-function useClearance(area: RefObject<HTMLDivElement | null>, overlay: RefObject<HTMLElement | null>, covering: boolean, above: string) {
+function useClearance(area: RefObject<HTMLDivElement | null>, overlay: RefObject<HTMLElement | null>, covering: boolean, above: string, count: number) {
+  // Folding can keep the same list and bottom offset. Remeasure when the count changes, before paint.
   useLayoutEffect(() => {
     const layer = area.current;
     const thread = layer?.parentElement;
@@ -181,7 +182,7 @@ function useClearance(area: RefObject<HTMLDivElement | null>, overlay: RefObject
       observer.disconnect();
       thread.style.removeProperty("--approval-cards");
     };
-  }, [area, overlay, covering, above]);
+  }, [area, overlay, covering, above, count]);
 }
 
 /** Once a card is gone, those above slide down to its place. Tells when, so that a double click never answers the next one. */
