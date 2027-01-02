@@ -57,11 +57,11 @@ function ProviderLimits({ usage, busy }: { usage: ProviderUsage; busy: boolean }
       </header>
       <div className="min-w-0">
         {quota?.groups.length ? (
-          quota.groups.map((group, i) => (
-            <section key={group.name ?? i} className="not-first:mt-3">
+          quota.groups.map((group) => (
+            <section key={group.name ?? usage.providerId} className="not-first:mt-3">
               {group.name && <h3 className="text-xs font-medium wrap-anywhere text-ink-mute">{group.name}</h3>}
-              {group.windows.map((w, j) => (
-                <Window key={j} window={w} provider={usage.label} group={group.name} />
+              {group.windows.map((w) => (
+                <Window key={windowKey(usage.providerId, w)} window={w} provider={usage.label} group={group.name} />
               ))}
             </section>
           ))
@@ -89,6 +89,12 @@ function statusText(u: ProviderUsage, t: Messages) {
   }
 }
 
+/** Scope IDs survive a model rename. Older reports only identify ordinary windows by kind and duration. */
+function windowKey(provider: string, w: QuotaWindow) {
+  const id = w.scope ? `scope:${w.scope.id}` : w.id ?? `${w.kind}:${w.durationMs ?? ""}`;
+  return `${provider}:${id}`;
+}
+
 /** One window: what is left, as a bar, with a mark where an even use would be, and when it resets. */
 function Window({ window: w, provider, group }: { window: QuotaWindow; provider: string; group: string | null }) {
   const t = useT();
@@ -98,7 +104,13 @@ function Window({ window: w, provider, group }: { window: QuotaWindow; provider:
   const paceText = pace && (pace.margin > 0 ? t.usage.underPace(pace.margin) : pace.margin < 0 ? t.usage.overPace(-pace.margin) : t.usage.onPace);
   const expired = w.resetsAt != null && w.resetsAt <= Date.now();
   return (
-    <div data-limit className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 py-2.5 text-sm @2xl:grid-cols-[8rem_minmax(0,1fr)_8rem_12rem]">
+    <div
+      data-limit
+      className={cx(
+        "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 py-2.5 text-sm",
+        w.resetsAt == null ? "@2xl:grid-cols-[8rem_minmax(0,1fr)_8rem]" : "@2xl:grid-cols-[8rem_minmax(0,1fr)_8rem_12rem]",
+      )}
+    >
       <span className="font-medium wrap-anywhere text-ink">{name}</span>
       {expired ? (
         <div className="col-span-full row-start-2 h-2.5 rounded-full bg-cloud-line @2xl:col-span-2 @2xl:row-auto" />

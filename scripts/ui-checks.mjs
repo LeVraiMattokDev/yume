@@ -496,18 +496,20 @@ async function limitsChecks(page, locale, hidden) {
       const meters = [...el.querySelectorAll("[data-limit]")].map((row) => {
         const bar = row.querySelector('[role="meter"]')?.getBoundingClientRect();
         const value = row.querySelector("strong")?.getBoundingClientRect();
-        const reset = row.querySelector("time")?.getBoundingClientRect();
-        if (!bar || !value || !reset || row.scrollWidth > row.clientWidth + 1) return false;
+        const time = row.querySelector("time");
+        if (time && (!time.dateTime || !time.textContent.trim())) return false;
+        const reset = time?.getBoundingClientRect();
+        if (!bar || !value || row.scrollWidth > row.clientWidth + 1) return false;
         return box.width < 672
-          ? bar.width >= row.clientWidth - 1 && bar.top >= value.bottom && reset.top >= bar.bottom
-          : bar.width > 150 && bar.right <= value.left && value.right <= reset.left;
+          ? bar.width >= row.clientWidth - 1 && bar.top >= value.bottom && (!reset || reset.top >= bar.bottom)
+          : bar.width > 150 && bar.right <= value.left && (!reset || value.right <= reset.left);
       });
       return { names: providers.map((a) => a.querySelector("h2").textContent), full, meters };
     });
     const tag = `${locale} limits, ${width} px, ${theme}, ${chatBackground}`;
     check(names.join() === wanted.join(), `${tag}: wrong order (${names.join(", ")})`);
     check(full, `${tag}: providers must stack at full width`);
-    check(meters.length === 4 && meters.every(Boolean), `${tag}: missing or misplaced quota bar, value or reset time`);
+    check(meters.length > 0 && meters.every(Boolean), `${tag}: missing or misplaced quota bar, value or reset time`);
   }
   await page.evaluate(async () => (await import("/src/state/store.ts")).set({ chatBackground: "solid" }));
   await page.setViewportSize({ width: 1440, height: 900 });

@@ -244,6 +244,7 @@ export function agyQuota(json: string, now = Date.now()): ProviderQuota | null {
       if (typeof b?.remaining_fraction !== "number") continue;
       const reset = typeof b.reset_time === "string" && b.reset_time ? Date.parse(b.reset_time) : NaN;
       windows.push({
+        ...(typeof b.window === "string" && b.window ? { id: b.window } : {}),
         kind: AGY_WINDOWS[String(b.window)] ?? ("other" as const),
         usedFraction: Math.min(1, Math.max(0, 1 - b.remaining_fraction)),
         resetsAt: Number.isFinite(reset) ? reset : null,
