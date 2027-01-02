@@ -168,7 +168,7 @@ export interface AppState {
   foldedThreads: string[];
   /** Threads that finished out of sight, until they are opened (remembered on this computer). */
   unread: string[];
-  /** The archive is open at the bottom of the sidebar. */
+  /** The archive is open below the active threads. */
   showArchived: boolean;
   /** What was just archived, while it can be taken back. */
   justArchived: JustArchived | null;

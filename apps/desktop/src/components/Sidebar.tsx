@@ -286,7 +286,7 @@ export function Sidebar() {
       />
 
       <nav className="[container-type:size] mt-1 flex min-h-0 flex-1 flex-col" aria-label={t.sidebar.nav}>
-        <div data-scroll-box onPointerMove={hold} onPointerLeave={release} onKeyDown={hold} className="yume-scroll-sky min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 pb-2">
+        <div data-scroll-box onPointerMove={hold} onPointerLeave={release} onKeyDown={hold} className="yume-scroll-sky min-h-0 flex-initial overflow-x-hidden overflow-y-auto px-3 pb-2">
           {/* As wide with a scrollbar as without: it takes its room in the padding. */}
           <div className="w-[calc(100cqw-1.5rem)]">
             {lists.pinned.length > 0 && (

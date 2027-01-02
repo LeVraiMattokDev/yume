@@ -630,12 +630,15 @@ async function sidebarChecks(page, locale) {
   check(asks !== null, `${tag}: a thread at work is archived without a question`);
   check(asks !== false, `${tag}: the question leaves the row`);
 
+  check(await list.evaluate((box) => box.clientHeight <= box.firstElementChild.offsetHeight + 9),
+    `${tag}: extra space between the active threads and the archive`);
   const closedAt = (await archive.boundingBox()).y;
   await archive.click();
   await page.waitForTimeout(500);
   const nav = await page.locator("aside nav").boundingBox();
   const openAt = (await archive.boundingBox()).y;
-  check(openAt < closedAt && openAt >= nav.y + nav.height * 0.3, `${tag}: the archive opens at ${Math.round(openAt)} px`);
+  const drawer = await page.locator("#archived-threads").boundingBox();
+  check(openAt <= closedAt && drawer && drawer.y + drawer.height <= nav.y + nav.height + 1 && drawer.height <= nav.height * 0.6 + 1, `${tag}: the archive opens at ${Math.round(openAt)} px`);
   await archive.click();
   await page.waitForTimeout(500);
   check((await archive.boundingBox()).y === closedAt, `${tag}: the archive does not close where it opened`);
@@ -1972,9 +1975,24 @@ async function commitChecks(page) {
   await page.getByRole("tab", { name: "Appearance" }).click();
   await page.getByRole("radio", { name: "Theme sky" }).click();
   check(await background(sheet) !== paper, "The chat did not reveal the sky");
+  check(await sheet.evaluate((el) => getComputedStyle(el).boxShadow === "none"), "The sky has a sheet shadow");
+  check(await sheet.locator(".thread-footer").evaluate((footer) => {
+    const composer = footer.querySelector("[data-popover-edge]");
+    return getComputedStyle(footer).backgroundColor === "rgba(0, 0, 0, 0)" &&
+      composer && footer.getBoundingClientRect().bottom - composer.getBoundingClientRect().bottom >= 8;
+  }), "The sky composer lost its bottom gap");
   check(await background(reply) === paper, "The reply lost its paper over the sky");
   await page.getByRole("radio", { name: "Solid color" }).click();
   check(await background(sheet) === paper, "The solid chat background was not restored");
+  const rail = page.locator(".clairiere > :first-child");
+  for (const theme of ["day", "sunrise", "sunset", "dusk", "mist"]) {
+    await page.locator(`#settings-appearance [data-radio="${theme}"]`).click();
+    await page.locator(`html[data-theme="${theme}"]`).waitFor();
+    const solid = await background(rail);
+    await page.getByRole("radio", { name: "Theme sky" }).click();
+    check(solid.startsWith("rgb(") && await background(rail) === solid, `${theme}: sidebar must stay opaque in both modes`);
+    await page.getByRole("radio", { name: "Solid color" }).click();
+  }
   await context.close();
 }
 

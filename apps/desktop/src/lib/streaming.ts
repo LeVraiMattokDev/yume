@@ -1,3 +1,5 @@
+import type { Message } from "@yume/protocol";
+
 /*
  * A reply being written stops anywhere: in the middle of a fence, of a bold word, of the address of a link.
  * Read as it is, it would show marks for an instant, then change shape as the rest comes.
@@ -91,4 +93,12 @@ export function stoppedReply(text: string): { said: string; ending: string } | n
   const said = soFar(text.slice(0, end.index));
   const { closing } = fences(said);
   return { said: closing ? `${said.trimEnd()}\n${closing}` : said, ending: end[1]! };
+}
+
+/** Never replace a partial reply, tool result or quoted user text with a notice. */
+export function steeringNotice(message: Pick<Message, "role" | "parts" | "state">): string | null {
+  if (message.role !== "assistant" || message.state !== "complete" || message.parts.length !== 1) return null;
+  const part = message.parts[0]!;
+  const ending = "Steered to a new message.";
+  return part.kind === "text" && part.text.trim() === `_${ending}_` ? ending : null;
 }
