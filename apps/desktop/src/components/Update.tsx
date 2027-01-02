@@ -22,19 +22,19 @@ export function UpdateCard() {
   return (
     <div
       role="status"
-      className="yume-pop mx-3 mb-1 grid shrink-0 grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-x-1 rounded-chip bg-cloud/95 pt-1 pr-1 pb-1.5 pl-2 text-ink shadow-[var(--shadow-ink-sm)] ring-1 ring-ink/5"
+      className="yume-pop @container/update mx-3 mb-1 grid shrink-0 grid-cols-[auto_minmax(0,1fr)_auto_1.5rem] items-center gap-x-1 rounded-chip bg-cloud/95 pt-1 pr-1 pb-1.5 pl-2 text-ink shadow-[var(--shadow-ink-sm)] ring-1 ring-ink/5"
       title={failed ? update.error : undefined}
     >
       <span className={failed ? "text-ember-ink" : "text-sky-ink"}>
         {failed ? <IconAlert width={15} height={15} /> : <IconDownload width={15} height={15} />}
       </span>
-      <p className="min-w-0 truncate text-2xs leading-4 font-semibold" title={title}>
+      <p className="min-w-0 truncate text-2xs leading-4 font-semibold @max-[14rem]/update:col-span-2 @max-[14rem]/update:line-clamp-2 @max-[14rem]/update:whitespace-normal" title={title}>
         {title}
       </p>
       <button
         type="button"
         onClick={() => void installUpdate()}
-        className="yume-press whitespace-nowrap rounded-chip bg-sky px-1.5 py-1 text-2xs leading-4 font-medium text-white transition-colors hover:bg-sky-ink"
+        className="yume-press whitespace-nowrap rounded-chip bg-sky px-1.5 py-1 text-2xs leading-4 font-medium text-white transition-colors hover:bg-sky-ink @max-[14rem]/update:col-start-3 @max-[14rem]/update:col-end-5 @max-[14rem]/update:row-start-2 @max-[14rem]/update:mt-1 @max-[14rem]/update:justify-self-end"
       >
         {failed ? t.common.retry : t.update.restart}
       </button>
@@ -47,7 +47,7 @@ export function UpdateCard() {
       >
         <IconClose width={14} height={14} />
       </button>
-      <p className="col-span-3 col-start-2 text-2xs leading-tight text-ink-mute">
+      <p className="col-start-2 col-end-5 text-2xs leading-tight text-ink-mute @max-[14rem]/update:col-start-1 @max-[14rem]/update:col-end-3 @max-[14rem]/update:row-start-2 @max-[14rem]/update:mt-1">
         {running > 0 && !failed ? t.update.stops(running) : `Yume ${update.version}`}
       </p>
     </div>
