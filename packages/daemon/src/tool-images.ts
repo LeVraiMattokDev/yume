@@ -3,12 +3,12 @@ import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ToolImage } from "@yume/protocol";
 import { attachmentPath } from "./attachments.ts";
-import { imageType, MAX_IMAGE_BYTES } from "./files.ts";
+import { externalImagePath, inside, imageType, MAX_IMAGE_BYTES } from "./files.ts";
 import { MAX_ENCODED, MAX_IMAGES } from "./providers/images.ts";
 
 const unavailable: ToolImage = { kind: "unavailable" };
 
-/** Keep only references in messages. Both local kinds are resolved by readPreview on demand. */
+/** Keep only references in messages. Local bytes are read on demand. */
 export function storeToolImages(sources: string[], cwd: string, dataDir: string, threadId: string): ToolImage[] {
   const attachments = join(dataDir, "attachments", threadId);
   let remaining = MAX_IMAGE_BYTES;
@@ -40,6 +40,8 @@ export function storeToolImages(sources: string[], cwd: string, dataDir: string,
         const path = isAbsolute(file) ? relative(root, file) : file;
         if (path && !isAbsolute(path) && !/^(?:[a-z]:|[/\\]|\.\.(?:[/\\]|$))/i.test(path)) return { kind, path: path.split(sep).join("/") };
       }
+      const path = externalImagePath(file);
+      if (path && !inside(dirname(attachments), path)) return { kind: "external", path };
     } catch {
       // Invalid URIs and storage failures must not interrupt the agent's reply.
     }

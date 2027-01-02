@@ -3,7 +3,7 @@ import { manageSkills } from "./skills.ts";
 import { timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { WebSocketServer, type WebSocket } from "ws";
 import {
   CloseCodes,
@@ -37,7 +37,7 @@ import type { ThreadService } from "./threads.ts";
 import { probePage } from "./browser.ts";
 import { FileStreams } from "./file-stream.ts";
 import { systemFile } from "./file-system.ts";
-import { listFolder, readPreview, type FileRoots } from "./files.ts";
+import { externalImagePath, listFolder, OutsideView, readExternalImage, readPreview, type FileRoots } from "./files.ts";
 import { findFiles, invalidateFileIndex } from "./find-files.ts";
 import { serveFrame } from "./frame.ts";
 import { sessionFor } from "./handoff.ts";
@@ -120,13 +120,30 @@ function requireOwner(session: Pick<Session, "device">) {
   if (session.device !== null) throw new RpcError("unauthorized", "Only from the computer");
 }
 
-/** The dispatcher authenticates every RPC. Paired devices may read and preview files,
- * but only the owner of a local daemon can launch an application. */
-export function fileHandlers(roots: (id: string) => FileRoots, streams: FileStreams, mode: DaemonConfig["mode"]) {
+/** The dispatcher authenticates every RPC. Only the owner can preview external tool images.
+ * Launching an application also requires a local daemon. */
+export function fileHandlers(roots: (id: string) => FileRoots, streams: FileStreams, mode: DaemonConfig["mode"], hasImage: (threadId: string, path: string) => boolean) {
   type FileRequest = { threadId: string; path: string };
+  function external(threadId: string, file: string, session: Pick<Session, "device">) {
+    requireOwner(session);
+    const path = externalImagePath(file);
+    if (!path || !hasImage(threadId, path)) throw new RpcError("bad_request", "Path outside the project");
+    return readExternalImage(path);
+  }
   return {
-    "files.read": (p: FileRequest) => readPreview(roots(p.threadId).cwd, p.path),
-    "files.view": (p: FileRequest, session: Pick<Session, "device">) => streams.view(session, p.threadId, p.path),
+    "files.read": async (p: FileRequest, session: Pick<Session, "device">) => {
+      const { cwd } = roots(p.threadId);
+      return isAbsolute(p.path) ? external(p.threadId, p.path, session) : readPreview(cwd, p.path);
+    },
+    "files.view": async (p: FileRequest, session: Pick<Session, "device">) => {
+      try {
+        return await streams.view(session, p.threadId, p.path);
+      } catch (err) {
+        if (!(err instanceof OutsideView)) throw err;
+        // Return the validated bytes directly. A stream could reopen a different file.
+        return { ...await external(p.threadId, err.path, session), canOpen: false };
+      }
+    },
     "files.system": (p: FileRequest & { action: "open" | "reveal" }, session: Pick<Session, "device">) => {
       requireOwner(session);
       if (mode !== "local") throw new RpcError("bad_request", "Files open on the computer running Yume only.");
@@ -397,7 +414,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     "files.openInEditor": (p) => openFolder(p.threadId, openFolderInEditor),
     "files.list": (p) => listFolder(rootOf(p), p.path),
     "files.find": (p) => findFiles(rootOf(p), p.query, p.mode),
-    ...fileHandlers(fileRoots, streams, config.mode),
+    ...fileHandlers(fileRoots, streams, config.mode, (id, path) => turns.hasExternalImage(id, path)),
     // Rooted at the thread's own attachments folder: a name cannot reach another thread or anything else.
     "attachments.read": (p) => readPreview(join(config.dataDir, "attachments", requireThread(p.threadId).id), p.file),
     "browser.probe": (p) => probePage(p.url, { policy: config.mode }),
