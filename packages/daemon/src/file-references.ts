@@ -1,5 +1,5 @@
 import { fileLink, type Message } from "@yume/protocol";
-import { externalPath } from "./files.ts";
+import { externalPath, imageReference, imageType } from "./files.ts";
 import { toolFile } from "./providers/tools.ts";
 
 const localStart = /^(?:\/|~\/|file:\/\/|[a-z]:[/\\])/i;
@@ -25,7 +25,10 @@ export function collectFileReferences(message: Pick<Message, "role" | "parts">, 
     if (part.kind === "text") {
       mentions(part.text, add);
     } else if (part.kind === "tool" && part.status === "done") {
-      for (const image of part.images ?? []) if (image.kind === "external") add(image.path);
+      for (const image of part.images ?? []) if (image.kind === "external") {
+        const path = externalPath(image.path);
+        if (path) paths.add(imageType(path) ? path : imageReference(path));
+      }
       if (!fileTools.has(part.name.toLowerCase().replace(/toolcall$/, "")) || !part.input || typeof part.input !== "object") continue;
       if (part.category && part.category !== "read" && part.category !== "edit") continue;
       const input = part.input as Record<string, unknown>;

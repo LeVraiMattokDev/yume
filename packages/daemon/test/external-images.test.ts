@@ -6,6 +6,7 @@ import { afterAll, expect, it, vi } from "vitest";
 import { openDb } from "../src/db/index.ts";
 import { FileStreams } from "../src/file-stream.ts";
 import { MAX_IMAGE_BYTES, MAX_TEXT_BYTES } from "../src/files.ts";
+import { CodexItemMapper } from "../src/providers/codex-app-server.ts";
 import { CursorStreamParser } from "../src/providers/cursor.ts";
 import { MockProvider } from "../src/providers/mock.ts";
 import { ProviderRegistry } from "../src/providers/registry.ts";
@@ -344,4 +345,48 @@ it("preserves a completed external ToolImage without relying on tool input or ou
     { kind: "tool", name: "render", title: "Render", toolId: "image", status: "done", images: [{ kind: "external", path }] },
   ] });
   expect(await view(path)).toMatchObject({ kind: "image" });
+});
+
+// A complete 1x1 RGB PNG with 16 bits per channel.
+const png16 = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABEAIAAADA54+dAAAADUlEQVR4nGP4/58BCAAK/AH/E8mFCQAAAABJRU5ErkJggg==", "base64");
+
+it("shows a 16-bit PNG named .jpg from a completed Codex Run file action", async () => {
+  const path = join(dir, "v6f.jpg");
+  const unrelated = join(dir, "unrelated.png");
+  writeFileSync(path, png16);
+  writeFileSync(unrelated, png);
+  const message = store.insertMessage({ threadId, turnId: null, role: "assistant", state: "complete", parts: [] });
+  const assembler = new MessageAssembler(message, () => {}, (sources) => storeToolImages(sources, cwd, dataDir, threadId));
+  const mapper = new CodexItemMapper(cwd, (e) => assembler.apply(e));
+  mapper.notification("item/completed", { item: {
+    type: "commandExecution", id: "run", command: `cat ${path} && echo ${unrelated}`,
+    commandActions: [{ type: "read", path }, { type: "unknown" }], aggregatedOutput: unrelated, exitCode: 0,
+  } });
+  expect(assembler.message.parts[0]).toMatchObject({ name: "shell", category: "command", images: [{ kind: "external", path }] });
+  store.saveMessage(assembler.message);
+  for (const method of ["files.read", "files.view"] as const) {
+    const read = (path: string) => handlers[method]({ threadId, path }, owner);
+    await expect(read(path)).resolves.toMatchObject({ kind: "image", dataUrl: "data:image/png;base64," + png16.toString("base64") });
+    await expect(read(unrelated)).rejects.toThrow();
+  }
+});
+
+it("uses JPEG bytes under a PNG name and never treats executable headers as AVIF", async () => {
+  const path = join(dir, "wrong.png");
+  record(path);
+  writeFileSync(path, Buffer.from("ffd8ffe00010", "hex"));
+  await expect(view(path)).resolves.toMatchObject({ dataUrl: "data:image/jpeg;base64,/9j/4AAQ" });
+  writeFileSync(path, "MZ00ftypavif");
+  await expect(view(path)).rejects.toThrow();
+});
+
+it("limits extensionless tool image references to raster bytes even after replacement", async () => {
+  const path = join(dir, "generated");
+  writeFileSync(path, png);
+  store.insertMessage({ threadId, turnId: null, role: "assistant", state: "complete", parts: [
+    { kind: "tool", name: "shell", title: "Run", toolId: "image", status: "done", images: storeToolImages([path], cwd, dataDir, threadId) },
+  ] });
+  await expect(view(path)).resolves.toMatchObject({ kind: "image" });
+  writeFileSync(path, "private");
+  await expect(view(path)).rejects.toThrow();
 });

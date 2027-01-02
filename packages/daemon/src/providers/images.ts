@@ -57,3 +57,20 @@ export function readImages(input: unknown, locations?: unknown): string[] | unde
   const images = paths.filter((p): p is string => typeof p === "string" && !!imageType(p.split(/[?#]/, 1)[0]!));
   return images.length ? [...new Set(images)].slice(0, MAX_IMAGES) : undefined;
 }
+
+/** Codex Run can carry structured image blocks or file actions. Never scrape paths from shell text. */
+export function commandImages(item: Block) {
+  const output = item.aggregatedOutput ?? item.aggregated_output;
+  const text = typeof output === "string" && !/^\s*data:image\//i.test(output) ? output : undefined;
+  const value = typeof output === "string" ? output.trim() : output;
+  const blocks = imageResult([item.contentItems, item.content_items, item.content, item.result, item.images, item.output, value]);
+  const actions = item.commandActions ?? item.command_actions;
+  const paths = Array.isArray(actions)
+    ? readImages({}, actions.filter((a) => a?.type === "read" || a?.type === "write"))
+    : undefined;
+  const sources = new Set([...(blocks?.imageSources ?? []), ...(paths ?? [])]);
+  return {
+    imageSources: sources.size ? [...sources].slice(0, MAX_IMAGES) : undefined,
+    output: text ?? blocks?.output,
+  };
+}

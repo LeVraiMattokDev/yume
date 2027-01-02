@@ -182,12 +182,14 @@ export async function readPreview(root: string, rel: string): Promise<FilePrevie
     if (!st.isFile()) throw notRegular();
     return withFile(at.base, at.real, async (handle, size) => {
       const path = at.path;
-      const image = imageType(at.real);
-      if (image) {
+      if (imageType(at.real) && size > MAX_IMAGE_BYTES) return { path, size, kind: "large" };
+      const type = await previewType(handle, size, at.real);
+      if (type?.kind === "image") {
         if (size > MAX_IMAGE_BYTES) return { path, size, kind: "large" };
         const bytes = await readStart(handle, size);
-        return { path, size, kind: "image", dataUrl: `data:${image};base64,${bytes.toString("base64")}` };
+        return { path, size, kind: "image", dataUrl: `data:${type.mime};base64,${bytes.toString("base64")}` };
       }
+      if (type?.kind === "binary") return { path, size, kind: "binary" };
       return textPreview(handle, path, size);
     });
   });
@@ -205,9 +207,28 @@ export function externalPath(file: string): string | undefined {
   return resolve(file);
 }
 
-export function externalImagePath(file: string): string | undefined {
-  const path = externalPath(file);
-  if (path && ["image/png", "image/apng", "image/jpeg", "image/gif", "image/webp", "image/avif"].includes(imageType(path) ?? "")) return path;
+// A tool image with a non-image name must never grant access to text or a media stream.
+export const imageReference = (path: string) => `image:${path}`;
+
+const rasterMimes = new Set(["image/png", "image/apng", "image/jpeg", "image/gif", "image/webp", "image/avif"]);
+
+export function rasterType(bytes: Buffer) {
+  const head = bytes.toString("latin1", 0, 16);
+  if (head.startsWith("\x89PNG\r\n\x1a\n")) return "image/png";
+  if (head.startsWith("\xff\xd8\xff")) return "image/jpeg";
+  if (/^GIF8[79]a/.test(head)) return "image/gif";
+  if (/^RIFF[\s\S]{4}WEBPVP8[ LX]/.test(head)) return "image/webp";
+  if (!/^(MZ|\x7fELF|#!)/.test(head) && /^ftypavi[fs]/.test(head.slice(4))) return "image/avif";
+}
+
+/** Keep existing project-only formats such as SVG, but never guess a raster MIME from a suffix. */
+export async function previewType(handle: FileHandle, size: number, path: string) {
+  const hint = fileType(path);
+  if (hint?.kind === "binary") return hint;
+  const mime = rasterType(await readStart(handle, Math.min(size, 16)));
+  if (mime) return { kind: "image" as const, mime };
+  if (hint && rasterMimes.has(hint.mime)) return { kind: "binary" as const, mime: "application/octet-stream" };
+  return hint;
 }
 
 function matchesSignature(bytes: Buffer, mime: string) {
@@ -215,12 +236,6 @@ function matchesSignature(bytes: Buffer, mime: string) {
   if (bytes.toString("latin1", 0, 4).match(/^(MZ|\x7fELF|#!)/)) return false;
   const tag = (start: number, end: number) => bytes.toString("latin1", start, end);
   switch (mime) {
-    case "image/png":
-    case "image/apng": return tag(0, 8) === "\x89PNG\r\n\x1a\n";
-    case "image/jpeg": return tag(0, 3) === "\xff\xd8\xff";
-    case "image/gif": return ["GIF87a", "GIF89a"].includes(tag(0, 6));
-    case "image/webp": return tag(0, 4) === "RIFF" && tag(8, 12) === "WEBP" && ["VP8 ", "VP8L", "VP8X"].includes(tag(12, 16));
-    case "image/avif": return tag(4, 8) === "ftyp" && ["avif", "avis"].includes(tag(8, 12));
     case "application/pdf": return tag(0, 5) === "%PDF-";
     case "video/mp4":
     case "audio/mp4":
@@ -267,7 +282,8 @@ async function protectedFile(path: string, dataDir: string) {
 /** Authorize before probing the file. Check the same handle used for inline bytes or a range. */
 export function withExternal<T>(dataDir: string, path: string, authorize: AuthorizeFile, use: ViewReader<T>) {
   return retry(async () => {
-    if (!authorize(path)) throw outside();
+    const imageOnly = !authorize(path);
+    if (imageOnly && !authorize(imageReference(path))) throw outside();
     const type = fileType(path);
     if (type?.kind === "binary") throw outside();
     const entry = await lstat(path).catch(() => null);
@@ -275,19 +291,23 @@ export function withExternal<T>(dataDir: string, path: string, authorize: Author
     if (!entry?.isFile() || real !== path || await protectedFile(real, dataDir)) throw outside();
     return withFile(path, path, async (handle, size) => {
       const at = { path, real: path, external: true };
-      if (!type) {
-        if (size > MAX_TEXT_BYTES) throw outside();
+      const head = await readStart(handle, Math.min(size, 16));
+      if (rasterType(head)) {
+        if (size > MAX_IMAGE_BYTES) throw outside();
         const bytes = await readStart(handle, size);
-        if (bytes.length !== size || bytes.includes(0) || isBinary(bytes) || !isUtf8(bytes)) throw outside();
-        return use(at, handle, size, { kind: "text", content: bytes.toString("utf8"), truncated: false });
+        const mime = rasterType(bytes);
+        if (!mime || bytes.length !== size) throw outside();
+        return use(at, handle, size, { kind: "image", dataUrl: `data:${mime};base64,${bytes.toString("base64")}` });
       }
-      const image = type.kind === "image";
-      if (image && size > MAX_IMAGE_BYTES) throw outside();
-      const bytes = await readStart(handle, image ? size : Math.min(size, 16));
-      if (!matchesSignature(bytes, type.mime)) throw outside();
-      if (!image) return use(at, handle, size);
-      if (bytes.length !== size) throw outside();
-      return use(at, handle, size, { kind: "image", dataUrl: `data:${type.mime};base64,${bytes.toString("base64")}` });
+      if (imageOnly || type?.kind === "image") throw outside();
+      if (type) {
+        if (!matchesSignature(head, type.mime)) throw outside();
+        return use(at, handle, size);
+      }
+      if (size > MAX_TEXT_BYTES) throw outside();
+      const bytes = await readStart(handle, size);
+      if (bytes.length !== size || bytes.includes(0) || isBinary(bytes) || !isUtf8(bytes)) throw outside();
+      return use(at, handle, size, { kind: "text", content: bytes.toString("utf8"), truncated: false });
     });
   });
 }

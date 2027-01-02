@@ -1,4 +1,4 @@
-import { imageResult } from "./images.ts";
+import { commandImages, imageResult } from "./images.ts";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -181,10 +181,10 @@ export class CodexJsonParser implements LineParser {
       case "reasoning":
         return completed && typeof item.text === "string" ? [{ type: "reasoning.delta", text: item.text + "\n" }] : [];
       case "command_execution":
-        return this.tool(id, completed, "shell", `Run · ${short(String(item.command ?? ""))}`, item, () => ({
-          output: typeof item.aggregated_output === "string" ? item.aggregated_output : undefined,
+        return this.tool(id, completed, "shell", `Run · ${short(String(item.command ?? ""))}`, { command: item.command, cwd: item.cwd }, () => ({
+          ...commandImages(item),
           unconfirmed: ["declined", "rejected", "skipped"].includes(String(item.status)),
-          isError: item.status === "failed" || (typeof item.exit_code === "number" && item.exit_code !== 0),
+          isError: ["failed", "declined", "rejected", "skipped"].includes(String(item.status)) || (typeof item.exit_code === "number" && item.exit_code !== 0),
         }));
       case "file_change": {
         const changes = Array.isArray(item.changes) ? (item.changes as { path?: string; kind?: string }[]) : [];
@@ -196,7 +196,7 @@ export class CodexJsonParser implements LineParser {
       }
       case "image_view":
       case "view_image":
-        return this.tool(id, completed, "image_view", `Image · ${short(String(item.path ?? ""))}`, { path: item.path }, () => ({ isError: item.status === "failed" }));
+        return this.tool(id, completed, "image_view", `Image · ${short(String(item.path ?? ""))}`, { path: item.path }, () => ({ imageSources: [String(item.path ?? "")], isError: item.status === "failed" }));
       case "mcp_tool_call": {
         const images = imageResult(item.result?.content);
         // A completion can be the first notification. Keep image bytes out of the displayed input.

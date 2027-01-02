@@ -3,7 +3,7 @@ import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ToolImage } from "@yume/protocol";
 import { attachmentPath } from "./attachments.ts";
-import { externalImagePath, inside, imageType, MAX_IMAGE_BYTES } from "./files.ts";
+import { externalPath, inside, rasterType, MAX_IMAGE_BYTES } from "./files.ts";
 import { MAX_ENCODED, MAX_IMAGES } from "./providers/images.ts";
 
 const unavailable: ToolImage = { kind: "unavailable" };
@@ -20,9 +20,10 @@ export function storeToolImages(sources: string[], cwd: string, dataDir: string,
         const encoded = source.slice(prefix[0].length);
         if (!encoded || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) return unavailable;
         const bytes = Buffer.from(encoded, "base64");
-        if (!bytes.length || bytes.length > remaining) return unavailable;
+        const mime = rasterType(bytes);
+        if (!mime || bytes.length > remaining) return unavailable;
         remaining -= bytes.length;
-        const path = attachmentPath(dataDir, threadId, `image.${prefix[1]!.toLowerCase()}`);
+        const path = attachmentPath(dataDir, threadId, `image.${mime.slice("image/".length)}`);
         mkdirSync(dirname(path), { recursive: true });
         writeFileSync(path, bytes, { flag: "wx" });
         return { kind: "attachment", path: relative(attachments, path).split(sep).join("/") };
@@ -34,13 +35,13 @@ export function storeToolImages(sources: string[], cwd: string, dataDir: string,
       }
       if (!source || source.length > 4096 || source.includes("\0") || source.split(/[\\/]/).includes("..")) return unavailable;
       const file = /^file:/i.test(source) ? fileURLToPath(source) : source;
-      if ((!isAbsolute(file) && /^[a-z][a-z0-9+.-]*:/i.test(file)) || !imageType(file)) return unavailable;
+      if (!isAbsolute(file) && /^[a-z][a-z0-9+.-]*:/i.test(file)) return unavailable;
       for (const [kind, root] of [["attachment", attachments], ["project", cwd]] as const) {
         if (!root || (kind === "attachment" && !isAbsolute(file))) continue;
         const path = isAbsolute(file) ? relative(root, file) : file;
         if (path && !isAbsolute(path) && !/^(?:[a-z]:|[/\\]|\.\.(?:[/\\]|$))/i.test(path)) return { kind, path: path.split(sep).join("/") };
       }
-      const path = externalImagePath(file);
+      const path = externalPath(file);
       if (path && !inside(dirname(attachments), path)) return { kind: "external", path };
     } catch {
       // Invalid URIs and storage failures must not interrupt the agent's reply.
