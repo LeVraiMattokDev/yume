@@ -132,7 +132,7 @@ export class AcpUpdateMapper {
     for (const [toolId, t] of this.tools) {
       if (!t.done) {
         t.done = true;
-        this.emit({ type: "tool.end", toolId, output: reason, isError: true });
+        this.emit({ type: "tool.end", toolId, output: reason, isError: true, unconfirmed: true });
       }
     }
   }
@@ -154,9 +154,9 @@ export class AcpUpdateMapper {
     const known = this.tools.get(toolId);
     const call = this.callOf(u);
     const diff = diffOf(u, this.cwd);
-    const retitled = typeof u.title === "string" && u.title.trim() !== "";
-    const { name, title, category } = known && !retitled ? known : describeCall(call, this.cwd);
-    if (!known || retitled || diff) {
+    const refined = (typeof u.title === "string" && u.title.trim() !== "") || u.kind != null || u.rawInput != null;
+    const { name, title, category } = known && !refined ? known : describeCall(call, this.cwd);
+    if (!known || refined || diff) {
       // Tool announcement (or refinement): title, category, input, diff.
       this.emit({ type: "tool.start", toolId, name, title, category, input: call.rawInput, ...(diff ? { diff } : {}) });
     }
@@ -164,10 +164,11 @@ export class AcpUpdateMapper {
     this.tools.set(toolId, state);
 
     const status = u.status;
-    if ((status === "completed" || status === "failed") && !state.done) {
+    const unconfirmed = ["declined", "rejected", "skipped", "cancelled", "canceled"].includes(String(status));
+    if ((status === "completed" || status === "failed" || unconfirmed) && !state.done) {
       state.done = true;
       const output = outputOf(u);
-      this.emit({ type: "tool.end", toolId, output: output ? truncate(output) : undefined, isError: status === "failed", ...(diff ? { diff } : {}) });
+      this.emit({ type: "tool.end", toolId, output: output ? (category === "command" ? output : truncate(output)) : undefined, isError: status !== "completed", unconfirmed, ...(diff ? { diff } : {}) });
     }
   }
 
@@ -414,6 +415,13 @@ export async function runAcpTurn(ctx: TurnContext, opts: AcpTurnOptions): Promis
 
   const mapper = new AcpUpdateMapper(ctx.cwd, ctx.emit);
   let replaying = false;
+  let prompting = false;
+  let submitted = false;
+  const submit = () => {
+    if (submitted) return;
+    submitted = true;
+    ctx.emit({ type: "submitted" });
+  };
   const pendingPermissions = new Set<() => void>();
 
   conn.onNotification = (method, params) => {
@@ -422,6 +430,7 @@ export async function runAcpTurn(ctx: TurnContext, opts: AcpTurnOptions): Promis
     if (session && params.sessionId && params.sessionId !== session.sessionId) return;
     const update = (params.update ?? {}) as Json;
     if (session && update.sessionUpdate === "config_option_update") session.configOptions = update.configOptions;
+    if (prompting && ["agent_message_chunk", "agent_thought_chunk", "tool_call", "tool_call_update", "plan"].includes(String(update.sessionUpdate))) submit();
     mapper.apply(update);
   };
 
@@ -429,20 +438,30 @@ export async function runAcpTurn(ctx: TurnContext, opts: AcpTurnOptions): Promis
     if (method !== "session/request_permission") throw new RpcFailure(-32601, `Unsupported method: ${method}`);
     const asked = (params.toolCall ?? {}) as Json;
     const options = (Array.isArray(params.options) ? params.options : []) as { optionId: string; kind?: string }[];
-    if (ctx.signal.aborted) return permissionOutcome("cancel", options);
+    const toolId = String(asked.toolCallId ?? "") || undefined;
+    if (prompting) submit();
+    if (ctx.signal.aborted) {
+      if (toolId) ctx.emit({ type: "tool.skipped", toolId });
+      return permissionOutcome("cancel", options);
+    }
     // The tool in question shows up in the feed before the approval card.
     mapper.apply({ ...asked, sessionUpdate: "tool_call_update" });
     const toolCall = mapper.callOf(asked);
     const free = FREE_TOOLS.includes(yumeTool(toolCall) ?? "");
     const auto = ctx.textOnly ? "deny" : ctx.confined ? bakuPermission(toolCall, ctx.cwd) : free ? "allow" : autoPermission(ctx.mode, toolCall, ctx.cwd);
-    if (auto) return permissionOutcome(auto, options);
+    if (auto) {
+      if (auto === "deny" && toolId) ctx.emit({ type: "tool.skipped", toolId });
+      return permissionOutcome(auto, options);
+    }
     const title = mapper.titleOf(String(toolCall.toolCallId ?? "")) ?? "Agent action";
     let cancel!: () => void;
     const cancelled = new Promise<"cancel">((r) => (cancel = () => r("cancel")));
     pendingPermissions.add(cancel);
     try {
-      const decision = await Promise.race([ctx.requestApproval({ toolName: permissionKey(toolCall, title), toolId: String(toolCall.toolCallId ?? "") || undefined, title, input: toolCall.rawInput }), cancelled]);
-      return permissionOutcome(ctx.signal.aborted ? "cancel" : decision, options);
+      const decision = await Promise.race([ctx.requestApproval({ toolName: permissionKey(toolCall, title), toolId, title, input: toolCall.rawInput }), cancelled]);
+      const outcome = ctx.signal.aborted ? "cancel" : decision;
+      if (outcome !== "allow" && toolId) ctx.emit({ type: "tool.skipped", toolId });
+      return permissionOutcome(outcome, options);
     } finally {
       pendingPermissions.delete(cancel);
     }
@@ -535,12 +554,14 @@ export async function runAcpTurn(ctx: TurnContext, opts: AcpTurnOptions): Promis
     // Without Yume's server, the note would name tools the agent does not have.
     const prompt = withContext(httpMcp ? ctx : { ...ctx, note: undefined }, fresh, false);
     reusable = false;
+    prompting = true;
     const result = await conn.request<Json>("session/prompt", { sessionId, prompt: promptBlocks({ ...ctx, prompt }, imageSupport) });
     promptDone = true;
     reusable = true;
     if (result?.usage) mapper.addUsage(result.usage as Json);
-    if (Object.keys(mapper.usage).length) ctx.emit({ type: "usage", usage: mapper.usage });
     const stop = result?.stopReason;
+    if (stop !== "cancelled" || Object.values(mapper.usage).some((n) => typeof n === "number" && n > 0)) submit();
+    if (submitted && Object.keys(mapper.usage).length) ctx.emit({ type: "usage", usage: mapper.usage });
     if (ctx.textOnly && stop && stop !== "end_turn") throw new Error("Incomplete text generation");
     if (stop === "refusal") ctx.emit({ type: "text", text: "_The agent refused to continue._" });
     else if (stop === "max_tokens" || stop === "max_turn_requests") ctx.emit({ type: "text", text: "_Turn stopped: agent limit reached._" });

@@ -84,6 +84,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       thread = { ...params, id: "thr-new" };
       return send({ id, result: { thread: { id: thread.id }, model: params.model ?? "fake-codex" } });
     case "turn/start": {
+      if (process.env.FAKE_CODEX_REJECT_START) return send({ id, error: { code: -32602, message: "turn/start rejected" } });
       const turnId = "turn-1";
       send({ id, result: { turn: { id: turnId, status: "inProgress" } } });
       void playTurn(turnId, params);

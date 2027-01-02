@@ -147,6 +147,8 @@ export class CodexJsonParser implements LineParser {
       case "thread.started":
         if (typeof obj.thread_id === "string") out.push({ type: "session", sessionId: obj.thread_id });
         break;
+      case "turn.started":
+        return [{ type: "submitted" }];
       case "item.started":
       case "item.updated":
       case "item.completed": {
@@ -179,7 +181,8 @@ export class CodexJsonParser implements LineParser {
         return completed && typeof item.text === "string" ? [{ type: "reasoning.delta", text: item.text + "\n" }] : [];
       case "command_execution":
         return this.tool(id, completed, "shell", `Run · ${short(String(item.command ?? ""))}`, item, () => ({
-          output: typeof item.aggregated_output === "string" ? truncate(item.aggregated_output) : undefined,
+          output: typeof item.aggregated_output === "string" ? item.aggregated_output : undefined,
+          unconfirmed: ["declined", "rejected", "skipped"].includes(String(item.status)),
           isError: item.status === "failed" || (typeof item.exit_code === "number" && item.exit_code !== 0),
         }));
       case "file_change": {
@@ -214,7 +217,7 @@ export class CodexJsonParser implements LineParser {
     name: string,
     title: string,
     input: unknown,
-    end: () => { output?: string; isError?: boolean },
+    end: () => { output?: string; isError?: boolean; unconfirmed?: boolean },
   ): ProviderEvent[] {
     const out: ProviderEvent[] = [];
     if (!this.started.has(id)) {

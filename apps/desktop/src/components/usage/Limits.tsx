@@ -2,7 +2,7 @@ import { StreamingMark, cx } from "@yume/ui";
 import type { ProviderUsage, QuotaWindow } from "@yume/protocol";
 import { getLocale, useT, type Messages } from "../../i18n/index.ts";
 import { formatCount, formatTokens, relativeTime } from "../../lib/format.ts";
-import { quotaPace, totalTokens } from "../../lib/usage.ts";
+import { limitsOrder, localText, noLimitsText, quotaPace } from "../../lib/usage.ts";
 import { attempt, loadUsage, useApp } from "../../state/store.ts";
 import { SoftButton } from "../Modal.tsx";
 import { AgentMark } from "../AgentMark.tsx";
@@ -10,7 +10,10 @@ import { AgentMark } from "../AgentMark.tsx";
 /** Past this, a card says how old its figures are. */
 const OLD_MS = 5 * 60_000;
 
-/** What each CLI really reports about its subscription. Agents that report none come last. */
+/**
+ * What each CLI really reports about its subscription. The grid reads row by row: cards of a row are as
+ * tall as the tallest, and a last card alone on its row takes all of it, so no cell stays empty.
+ */
 export function Limits({ hidden }: { hidden: string[] }) {
   const t = useT();
   const usage = useApp((s) => s.usage);
@@ -29,14 +32,12 @@ export function Limits({ hidden }: { hidden: string[] }) {
   const shown = usage.filter((u) => enabled.has(u.providerId) && u.status !== "missing" && !hidden.includes(u.providerId));
   if (!shown.length) return <p className="py-24 text-center text-sm text-ink-mute">{t.usage.noAgents}</p>;
   return (
-    <ul className="columns-[24rem] gap-5">
-      {shown
-        .toSorted((a, b) => Number(a.status === "unsupported") - Number(b.status === "unsupported"))
-        .map((u) => (
-          <li key={u.providerId} className="mb-5 break-inside-avoid">
-            <ProviderCard usage={u} busy={busy.includes(u.providerId)} />
-          </li>
-        ))}
+    <ul className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,24rem),1fr))] gap-5">
+      {limitsOrder(shown).map((u) => (
+        <li key={u.providerId} className="min-w-0 last:odd:col-span-full">
+          <ProviderCard usage={u} busy={busy.includes(u.providerId)} />
+        </li>
+      ))}
     </ul>
   );
 }
@@ -44,14 +45,13 @@ export function Limits({ hidden }: { hidden: string[] }) {
 function ProviderCard({ usage, busy }: { usage: ProviderUsage; busy: boolean }) {
   const t = useT();
   const { quota, local } = usage;
-  const week = local.last7d;
   return (
-    <article className="rounded-bubble bg-cloud-warm px-6 py-5 shadow-[inset_0_0_0_1px_var(--color-cloud-line)]">
+    <article className="flex h-full flex-col rounded-bubble bg-cloud-warm px-6 py-5 shadow-[inset_0_0_0_1px_var(--color-cloud-line)]">
       <header className="flex min-h-8.5 items-center gap-3">
         <AgentMark id={usage.providerId} size={26} />
         <h2 className="min-w-0 truncate text-base font-semibold text-ink">{usage.label}</h2>
         {quota?.plan && <span className="rounded-full bg-sky/10 px-2 py-0.5 text-2xs font-medium text-sky-ink capitalize">{quota.plan}</span>}
-        <span className="ml-auto shrink-0 text-xs text-ink-mute">{quota && Date.now() - quota.checkedAt > OLD_MS && relativeTime(quota.checkedAt)}</span>
+        <span className="ml-auto shrink-0 text-xs text-ink-mute">{quota && quota.groups.length > 0 && Date.now() - quota.checkedAt > OLD_MS && relativeTime(quota.checkedAt)}</span>
         {(usage.refresh === "request" || usage.refresh === "slow") && (
           <SoftButton onClick={() => attempt(loadUsage({ refresh: true, providerId: usage.providerId }))} disabled={busy} title={usage.refresh === "request" ? t.usage.checkHint : undefined}>
             {busy ? t.usage.checking : t.usage.check}
@@ -75,11 +75,13 @@ function ProviderCard({ usage, busy }: { usage: ProviderUsage; busy: boolean }) 
         </p>
       )}
       {/* Every token, cache included, as in the report: the same turns show the same total. */}
-      <p className="mt-5 border-t border-cloud-line pt-3 text-xs text-ink-mute">
-        {t.usage.local}
-        {t.common.colon}
-        {week.turns ? t.usage.localWeek(t.usage.turns(formatCount(week.turns), week.turns), formatTokens(totalTokens(week))!, totalTokens(week)) : t.usage.none}
-      </p>
+      <div className="mt-auto pt-5">
+        <p className="border-t border-cloud-line pt-3 text-xs text-ink-mute">
+          {t.usage.local}
+          {t.common.colon}
+          {localText(t.usage, local.last7d, formatCount, (n) => formatTokens(n)!)}
+        </p>
+      </div>
     </article>
   );
 }
@@ -91,7 +93,7 @@ function statusText(u: ProviderUsage, t: Messages) {
     case "error":
       return t.usage.failed;
     default:
-      return t.usage.unavailable;
+      return noLimitsText(t.usage, u.providerId);
   }
 }
 

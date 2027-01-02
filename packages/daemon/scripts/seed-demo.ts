@@ -171,6 +171,8 @@ await baku("Tsuki", "plum", "none", "");
       null,
     ),
   );
+  // Cursor tells its plan only.
+  put.run("quota.cursor", quota([], "Pro"));
   // Three months of uneven work: quiet weekends, days off, a busier last month. Yesterday and
   // today are always worked, or the last 24 hours would be empty on some dates. A turn of Claude Code
   // carries the cost it reports, the others are priced by the daemon.

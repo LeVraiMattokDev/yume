@@ -133,10 +133,14 @@ export abstract class CliProvider implements ProviderAdapter {
     const inv = await this.buildInvocation({ ...ctx, prompt }, promptInArgs);
     const parser = this.createParser(ctx);
     let sawError: string | null = null;
+    let submitted = false;
 
     const dispatch = (events: ProviderEvent[]) => {
       for (const e of events) {
         if (e.type === "error") sawError = e.message;
+        // A tool call from the CLI shows that it processed the prompt.
+        if (e.type === "tool.start" && !submitted) ctx.emit({ type: "submitted" });
+        submitted ||= e.type === "submitted" || e.type === "tool.start";
         ctx.emit(e);
       }
     };

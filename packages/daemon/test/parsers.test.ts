@@ -37,6 +37,7 @@ describe("ClaudeStreamParser", () => {
     const events = lines.flatMap((l) => p.push(l));
     expect(events).toEqual([
       { type: "session", sessionId: "s-1", model: "claude-opus-5-5" },
+      { type: "submitted" },
       { type: "text.delta", text: "Hel" },
       { type: "text.delta", text: "lo" },
       { type: "tool.start", toolId: "t1", name: "Read", title: "Read · /a/b.ts", category: "read", diff: undefined, input: { file_path: "/a/b.ts" } },
@@ -73,9 +74,9 @@ describe("CodexJsonParser", () => {
       j({ type: "turn.completed", usage: { input_tokens: 100, output_tokens: 20 } }),
     ];
     const events = lines.flatMap((l) => p.push(l));
-    expect(events.map((e) => e.type)).toEqual(["session", "tool.start", "tool.end", "text", "usage"]);
-    expect(events[2]).toMatchObject({ toolId: "i1", output: "a\nb", isError: false });
-    expect(events[3]).toEqual({ type: "text", text: "Done." });
+    expect(events.map((e) => e.type)).toEqual(["session", "submitted", "tool.start", "tool.end", "text", "usage"]);
+    expect(events[3]).toMatchObject({ toolId: "i1", output: "a\nb", isError: false });
+    expect(events[4]).toEqual({ type: "text", text: "Done." });
   });
 
   it("reports turn.failed as an error", () => {
@@ -118,7 +119,7 @@ describe("AgyStreamParser (Antigravity)", () => {
     p.push(j({ event: "step_update", step_update: { conversation_id: "c", step_index: 2, state: "ACTIVE", step_type: "tool", tool_info: { name: "run_command", parameters: { CommandLine: "ls" } } } }));
     const failed = p.push(j({ event: "result", result: { status: "ERROR", error: "quota exhausted" } }));
     expect(failed[1]).toEqual({ type: "error", message: "Antigravity: quota exhausted" });
-    expect(p.end()).toEqual([{ type: "tool.end", toolId: "c:2", isError: true, output: "Interrupted" }]);
+    expect(p.end()).toEqual([{ type: "tool.end", toolId: "c:2", isError: true, output: "Interrupted", unconfirmed: true }]);
   });
 
   it("reads the `agy models` list", () => {
@@ -180,11 +181,11 @@ describe("CursorStreamParser", () => {
       j({ type: "result", subtype: "success", duration_ms: 1200, result: "Reading the file." }),
     ];
     const events = lines.flatMap((l) => p.push(l));
-    expect(events.map((e) => e.type)).toEqual(["session", "text.delta", "tool.start", "tool.end", "tool.start", "tool.end", "text.delta", "usage"]);
-    expect(events[2]).toMatchObject({ name: "readToolCall", category: "read", title: "Read · src/a.ts" });
-    expect(events[3]).toMatchObject({ output: "export {}", isError: false });
-    expect(events[4]).toMatchObject({ category: "command", title: "Run · false" });
-    expect(events[5]).toMatchObject({ output: "exit 1", isError: true });
+    expect(events.map((e) => e.type)).toEqual(["session", "submitted", "text.delta", "tool.start", "tool.end", "tool.start", "tool.end", "text.delta", "usage"]);
+    expect(events[3]).toMatchObject({ name: "readToolCall", category: "read", title: "Read · src/a.ts" });
+    expect(events[4]).toMatchObject({ output: "export {}", isError: false });
+    expect(events[5]).toMatchObject({ category: "command", title: "Run · false" });
+    expect(events[6]).toMatchObject({ output: "exit 1", isError: true });
   });
 
   it("reads the model list", () => {

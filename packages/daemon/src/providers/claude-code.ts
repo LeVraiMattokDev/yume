@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { ARTIFACT_WRITES, type ContextUsage, type ModelOption, type ProviderQuota, type QuotaWindow, type QuotaWindowKind } from "@yume/protocol";
 import { CLAUDE_FREE_TOOLS } from "../mcp/free-tools.ts";
 import { mergeAliases, newestOpus, readClaudeCatalog } from "./claude-catalog.ts";
-import { CliProvider, contentToText, mcpServersJson, safeJson, truncate, type Invocation, type LineParser } from "./cli-provider.ts";
+import { CliProvider, contentToText, mcpServersJson, safeJson, type Invocation, type LineParser } from "./cli-provider.ts";
 import { CLAUDE_ALIASES, CLAUDE_EFFORTS, prettyModelId } from "./models.ts";
 import { classifyTool } from "./tools.ts";
 import { readModelUsage, readTokens } from "./tokens.ts";
@@ -164,6 +164,7 @@ export class ClaudeStreamParser implements LineParser {
       case "stream_event": {
         const ev = (obj.event ?? {}) as Record<string, any>;
         if (ev.type === "message_start" && typeof ev.message?.id === "string") {
+          if (!this.currentStreamMessage) out.push({ type: "submitted" });
           this.currentStreamMessage = ev.message.id;
         } else if (ev.type === "content_block_start" && LONG_CALLS.includes(ev.content_block?.name)) {
           const { id, name } = ev.content_block as { id: string; name: string };
@@ -203,7 +204,7 @@ export class ClaudeStreamParser implements LineParser {
           for (const block of message.content) {
             const b = block as Record<string, any>;
             if (b.type === "tool_result") {
-              out.push({ type: "tool.end", toolId: String(b.tool_use_id), output: truncate(contentToText(b.content)), isError: Boolean(b.is_error) });
+              out.push({ type: "tool.end", toolId: String(b.tool_use_id), output: contentToText(b.content), isError: Boolean(b.is_error) });
             }
           }
         }

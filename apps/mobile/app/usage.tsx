@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { ProviderUsage, QuotaWindow, UsagePeriod, UsageReport } from "@yume/protocol";
 import { formatCount, formatShare } from "@yume/desktop/src/lib/format.ts";
 import { moment } from "@yume/desktop/src/lib/requests.ts";
-import { amountIn, PERIODS, quotaPace, summarize, totalTokens, type Amount, type Metric, type UsageSummary } from "@yume/desktop/src/lib/usage.ts";
+import { amountIn, localText, noLimitsText, PERIODS, quotaPace, summarize, totalTokens, type Amount, type Metric, type UsageSummary } from "@yume/desktop/src/lib/usage.ts";
 import { locale, t } from "../src/i18n/index.ts";
 import { ageOf } from "../src/lib/format.ts";
 import { readJson, writeJson } from "../src/lib/storage.ts";
@@ -222,8 +222,7 @@ function LimitCard({ usage, busy, disabled, onCheck }: { usage: ProviderUsage; b
   const now = Date.now();
   const failed = outdated(usage);
   const week = usage.local.last7d;
-  const tokens = totalTokens(week);
-  const details = [quota?.plan && quota.plan[0]!.toUpperCase() + quota.plan.slice(1), quota && (failed || now - quota.checkedAt > OLD_MS) && ageOf(quota.checkedAt, now, t)].filter(Boolean).join(" · ");
+  const details = [quota?.plan && quota.plan[0]!.toUpperCase() + quota.plan.slice(1), quota?.groups.length && (failed || now - quota.checkedAt > OLD_MS) && ageOf(quota.checkedAt, now, t)].filter(Boolean).join(" · ");
   return (
     <Card>
       <View style={{ padding: 16, gap: 16 }}>
@@ -259,7 +258,7 @@ function LimitCard({ usage, busy, disabled, onCheck }: { usage: ProviderUsage; b
           ))
         ) : (
           <Text size="sm" tone="inkSoft">
-            {usage.status === "pending" ? (usage.refresh === "free" ? t.usage.checking : t.usage.afterTurn) : usage.error ? t.usage.failed : t.usage.unavailable}
+            {usage.status === "pending" ? (usage.refresh === "free" ? t.usage.checking : t.usage.afterTurn) : usage.error ? t.usage.failed : noLimitsText(t.usage, usage.providerId)}
           </Text>
         )}
         {usage.refresh === "request" && (
@@ -268,7 +267,7 @@ function LimitCard({ usage, busy, disabled, onCheck }: { usage: ProviderUsage; b
           </Text>
         )}
         <Text size="xs" tone="inkMute" style={{ borderTopWidth: 1, borderTopColor: c.cloudLine, paddingTop: 12 }}>
-          {`${t.usage.local}${t.common.colon}${week.turns ? t.usage.localWeek(t.usage.turns(formatCount(week.turns), week.turns), tokensText(tokens), tokens) : t.usage.none}`}
+          {`${t.usage.local}${t.common.colon}${localText(t.usage, week, formatCount, tokensText)}`}
         </Text>
       </View>
     </Card>

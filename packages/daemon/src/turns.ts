@@ -40,10 +40,12 @@ import { buildHandoff } from "./handoff.ts";
 import { describeArtifactCall } from "./mcp/artifact-tools.ts";
 import { describeReading } from "./mcp/describe.ts";
 import { agentServers } from "./mcp/names.ts";
+import { truncate } from "./providers/cli-provider.ts";
 import { prettyModelId } from "./providers/models.ts";
 import { turnShare } from "./providers/tokens.ts";
 import type { ApprovalDecision, ApprovalRequest, ProviderAdapter, ProviderEvent, SharedContext, StoredAttachment, YumeMcpAccess } from "./providers/types.ts";
 import { ReplySaver } from "./reply-saver.ts";
+import { ShellRuns } from "./shell-runs.ts";
 import { newId, type Store } from "./store.ts";
 import type { SendReceipt } from "./send-receipts.ts";
 import { copyIgnored, LostWorktree, runCommand, worktreeTop } from "./worktree-setup.ts";
@@ -122,6 +124,7 @@ interface ActiveTurn {
   sizeBefore?: number;
   pending: Map<string, (status: "allowed" | "denied" | "expired") => void>;
   approvals: Map<string, PendingApproval>;
+  shellRuns?: ShellRuns;
   /** Turn ended by Yume to move on to a "steer" message. */
   steered: boolean;
   /** Queue entries already paused before a compaction. Only a new turn or Send now resumes them. */
@@ -340,7 +343,10 @@ export class TurnRunner {
   requestApproval(threadId: string, req: ApprovalRequest, asker?: AbortSignal): Promise<ApprovalDecision> {
     const turn = this.running.get(threadId);
     const assembler = turn?.assembler;
-    if (!turn || !assembler || turn.ctrl.signal.aborted || asker?.aborted) return Promise.resolve("deny");
+    if (!turn || !assembler || turn.ctrl.signal.aborted || asker?.aborted) {
+      if (req.toolId) turn?.shellRuns?.drop(req.toolId);
+      return Promise.resolve("deny");
+    }
     // "Allow for this thread" was chosen earlier for this tool: no card, the agent goes on.
     if (this.allowedTools(threadId).includes(req.toolName)) {
       this.store.appendEvent(threadId, turn.turnId, "approval.auto", { ...req });
@@ -359,6 +365,7 @@ export class TurnRunner {
       const settle = (status: "allowed" | "denied" | "expired") => {
         if (!turn.pending.delete(requestId)) return;
         turn.approvals.delete(requestId);
+        if (status !== "allowed" && req.toolId) turn.shellRuns?.drop(req.toolId);
         clearTimeout(timer);
         turn.ctrl.signal.removeEventListener("abort", onAbort);
         asker?.removeEventListener("abort", onAbort);
@@ -624,8 +631,9 @@ export class TurnRunner {
   threadUsage(threadId: string): ThreadUsage {
     const total: ThreadUsage = { turns: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, costUsd: null };
     for (const e of this.store.listEventsByTypes(threadId, ["turn.completed", "turn.interrupted", "compaction"])) {
-      const usage = (e.payload as { usage?: TurnUsage } | null)?.usage;
-      if (!usage) continue;
+      const payload = e.payload as { usage?: TurnUsage; submitted?: boolean } | null;
+      const usage = payload?.usage;
+      if (!usage || payload.submitted === false) continue;
       const tokens = {
         inputTokens: usage.inputTokens ?? 0,
         outputTokens: usage.outputTokens ?? 0,
@@ -706,6 +714,7 @@ export class TurnRunner {
     const ctrl = new AbortController();
     const assembler = new MessageAssembler(assistant, (e) => this.bus.publish(e));
     let finishTurn!: () => void;
+    const shellRuns = new ShellRuns((run, key) => this.store.logUsage("cursor", run.model, run.usage, Date.now(), `${turnId}:${key}`));
     const turn: ActiveTurn = {
       turnId,
       origin,
@@ -713,6 +722,7 @@ export class TurnRunner {
       assembler,
       pending: new Map(),
       approvals: new Map(),
+      shellRuns,
       steered: false,
       done: new Promise((r) => (finishTurn = r)),
     };
@@ -725,11 +735,16 @@ export class TurnRunner {
     let usage: TurnUsage | undefined;
     /** Exact model the agent says it ran (the thread may hold an alias or nothing). */
     let served: string | undefined;
+    /** The provider accepted the prompt or delivered part of an answer. */
+    let submitted = false;
     const saver = new ReplySaver(() => this.store.saveMessage(assembler.message));
     const toolCategories = new Map<string, string | undefined>();
 
     const onEvent = (e: ProviderEvent) => {
+      submitted ||= e.type === "submitted" || e.type === "text.delta" || e.type === "text" || e.type === "reasoning.delta";
       switch (e.type) {
+        case "submitted":
+          return;
         case "session":
           this.openSession(threadId, thread.providerId, e.sessionId);
           // The CLI says which model really runs: alias ("opus") or default ("") → exact version.
@@ -745,9 +760,13 @@ export class TurnRunner {
         case "quota":
           this.opts.learn?.quota(thread.providerId, e.quota);
           return;
-        case "usage":
-          usage = { ...usage, ...stripUndefined(e.cumulative ? this.shareOf(thread, e.usage) : e.usage) };
+        case "usage": {
+          const delta = e.cumulative ? this.shareOf(thread, e.usage) : e.usage;
+          // Some CLIs send a final stats envelope, even when setup fails before the prompt.
+          submitted ||= [delta.inputTokens, delta.outputTokens, delta.cacheReadTokens, delta.cacheWriteTokens, delta.costUsd].some((n) => (n ?? 0) > 0);
+          usage = { ...usage, ...stripUndefined(delta) };
           return;
+        }
         case "window":
           this.recordContext(threadId, thread.providerId, e);
           return;
@@ -757,13 +776,22 @@ export class TurnRunner {
         case "error":
           return;
         case "tool.start":
+          if (e.category === "command" && e.name !== "setup") shellRuns.start(e.toolId, e.input);
           // Paths shown relative to the thread's folder.
           e = { ...e, title: relativeTitle(e.title, cwd), ...((thread.bakuId ? this.describeBakuTool(thread, e) : describeArtifactCall(e)) ?? describeReading(e)) };
           toolCategories.set(e.toolId, e.category);
           break;
-        case "tool.end":
+        case "tool.skipped":
+          shellRuns.drop(e.toolId);
+          return;
+        case "tool.end": {
+          const { unconfirmed, ...display } = e;
+          if (unconfirmed || toolCategories.get(e.toolId) !== "command") shellRuns.drop(e.toolId);
+          else shellRuns.end(e.toolId, e.output, e.isError);
+          e = display.output === undefined ? display : { ...display, output: truncate(display.output) };
           if (TOUCHES_GIT.has(toolCategories.get(e.toolId) ?? "")) this.bus.publish({ type: "git.changed", threadId });
           break;
+        }
         case "context":
           this.store.appendEvent(threadId, turnId, "context.shared", e.part);
           break;
@@ -873,6 +901,7 @@ export class TurnRunner {
       .then(
         () => {
           const interrupted = ctrl.signal.aborted;
+          const counted = submitted || (!interrupted && usage !== undefined);
           // Queue: continue after a completed turn, or after a turn interrupted for a "steer" message.
           drainAfter = !interrupted || turn.steered;
           completed = !interrupted;
@@ -882,15 +911,15 @@ export class TurnRunner {
           const waits = waitDurations(this.store.replyWaits(threadId, turnId));
           assembler.finish("complete", turnStats(final, waits.get(turnId), wallMs));
           this.store.saveMessage(assembler.message);
-          this.store.logUsage(thread.providerId, final.model ?? served ?? thread.model, final, Date.now(), turnId);
+          if (counted) this.store.logUsage(thread.providerId, final.model ?? served ?? thread.model, final, Date.now(), turnId);
           this.bus.publish({ type: "turn.completed", threadId, turnId, usage: final, at: Date.now(), ...(interrupted ? { interrupted } : {}) });
-          this.store.appendEvent(threadId, turnId, interrupted ? "turn.interrupted" : "turn.completed", { usage: final, wallMs });
+          this.store.appendEvent(threadId, turnId, interrupted ? "turn.interrupted" : "turn.completed", { usage: final, wallMs, submitted: counted });
           this.publishThread(this.store.updateThread(threadId, { status: "idle" }));
         },
         (err: unknown) => {
           const message = err instanceof Error ? err.message : String(err);
           drainAfter = turn.steered;
-          if (usage) this.store.logUsage(thread.providerId, usage.model ?? served ?? thread.model, usage, Date.now(), turnId);
+          if (submitted) this.store.logUsage(thread.providerId, usage?.model ?? served ?? thread.model, usage, Date.now(), turnId);
           assembler.finish("error");
           this.store.saveMessage(assembler.message);
           this.bus.publish({ type: "turn.failed", threadId, turnId, error: message, at: Date.now() });

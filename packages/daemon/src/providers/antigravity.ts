@@ -1,5 +1,5 @@
 import type { ModelOption } from "@yume/protocol";
-import { CliProvider, safeJson, truncate, type AcpSupport, type Invocation, type LineParser } from "./cli-provider.ts";
+import { CliProvider, safeJson, type AcpSupport, type Invocation, type LineParser } from "./cli-provider.ts";
 import { captureOutput, resolveCommand } from "./process.ts";
 import { groupEffortVariants, withVersion } from "./models.ts";
 import { classifyTool } from "./tools.ts";
@@ -163,7 +163,8 @@ export class AgyStreamParser implements LineParser {
             out.push({
               type: "tool.end",
               toolId,
-              output: output ? truncate(output) : undefined,
+              output: output || undefined,
+              unconfirmed: step.state === "CANCELED",
               isError: step.state !== "DONE" || Boolean(step.error_message),
             });
           }
@@ -201,7 +202,7 @@ export class AgyStreamParser implements LineParser {
   }
 
   end(): ProviderEvent[] {
-    const out: ProviderEvent[] = [...this.openTools].map((toolId) => ({ type: "tool.end" as const, toolId, isError: true, output: "Interrupted" }));
+    const out: ProviderEvent[] = [...this.openTools].map((toolId) => ({ type: "tool.end" as const, toolId, isError: true, output: "Interrupted", unconfirmed: true }));
     this.openTools.clear();
     return out;
   }
