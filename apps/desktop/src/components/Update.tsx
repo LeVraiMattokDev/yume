@@ -21,32 +21,32 @@ export function UpdateCard() {
   return (
     <div
       role="status"
-      className="yume-pop mx-3 mb-1 rounded-control bg-cloud/95 py-2 pr-2 pl-3 text-ink shadow-[var(--shadow-ink-sm)] ring-1 ring-ink/5"
+      className="yume-pop mx-3 mb-1 grid shrink-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-x-1.5 gap-y-0.5 rounded-chip bg-cloud/95 py-1.5 pr-1.5 pl-2.5 text-ink shadow-[var(--shadow-ink-sm)] ring-1 ring-ink/5"
       title={failed ? update.error : undefined}
     >
-      <div className="flex items-center gap-2">
-        <span className={failed ? "shrink-0 text-ember-ink" : "shrink-0 text-sky-ink"}>
-          {failed ? <IconAlert width={15} height={15} /> : <IconDownload width={15} height={15} />}
-        </span>
-        <p className="min-w-0 flex-1 truncate text-xs font-semibold">{failed ? t.update.failed : t.update.ready}</p>
+      <span className={failed ? "text-ember-ink" : "text-sky-ink"}>
+        {failed ? <IconAlert width={15} height={15} /> : <IconDownload width={15} height={15} />}
+      </span>
+      <div className="flex items-center gap-1">
+        <p className="min-w-0 flex-1 truncate text-xs leading-4 font-semibold">{failed ? t.update.failed : t.update.ready}</p>
         <button
           type="button"
           onClick={() => dismissUpdate(update.version)}
           aria-label={t.update.later}
           title={t.update.later}
-          className="yume-press -my-1 grid size-6 shrink-0 place-items-center rounded-full text-ink-mute transition-colors hover:bg-cloud-line hover:text-ink"
+          className="yume-press -my-0.5 grid size-6 shrink-0 place-items-center rounded-icon text-ink-mute transition-colors hover:bg-cloud-line hover:text-ink"
         >
           <IconClose width={14} height={14} />
         </button>
       </div>
-      <div className="mt-1.5 flex items-end gap-2">
-        <p className="line-clamp-2 min-w-0 flex-1 text-[0.6875rem] leading-snug text-ink-mute">
+      <div className="col-start-2 flex items-center gap-1.5">
+        <p className="min-w-0 flex-1 text-2xs leading-tight text-balance text-ink-mute [overflow-wrap:anywhere]">
           {running > 0 && !failed ? t.update.stops(running) : `Yume ${update.version}`}
         </p>
         <button
           type="button"
           onClick={() => void installUpdate()}
-          className="yume-press shrink-0 rounded-full bg-sky px-3 py-1 text-xs font-medium text-white transition-colors hover:bg-sky-ink"
+          className="yume-press shrink-0 rounded-chip bg-sky px-2.5 py-1 text-2xs leading-4 font-medium text-white transition-colors hover:bg-sky-ink"
         >
           {failed ? t.common.retry : t.update.restart}
         </button>
