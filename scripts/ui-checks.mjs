@@ -1167,8 +1167,8 @@ async function delayedFileChecks(page) {
       }));
       if (request.method === "files.list" && !request.params.path) {
         window.listings.push((name) => respond({ path: "", entries: [{ path: name, name, kind: "file" }], truncated: false }));
-      } else if (request.method === "files.read") {
-        window.previews.push((content) => respond({ path: request.params.path, kind: "text", content, size: content.length }));
+      } else if (request.method === "files.view") {
+        window.previews.push((content) => respond({ path: request.params.path, kind: "text", content, truncated: false, canOpen: true, size: content.length }));
       } else return send.call(this, data);
     };
   });

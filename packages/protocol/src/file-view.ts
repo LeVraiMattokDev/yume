@@ -14,7 +14,7 @@ const media = {
 };
 
 export type StreamKind = keyof typeof media | "pdf";
-export type FileView = { path: string; size: number } & (
+export type FileView = { path: string; size: number; canOpen: boolean } & (
   | { kind: StreamKind; ticket: string }
   | { kind: "text"; content: string; truncated: boolean }
   | { kind: "binary" }

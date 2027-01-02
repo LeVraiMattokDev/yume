@@ -59,8 +59,8 @@ export function fileIn(href: string, cwd: string): { path: string; line?: number
   return path ? { path, line: file?.line } : null;
 }
 
-export function streamUrl(daemon: string, ticket: string) {
-  const url = new URL("file/" + encodeURIComponent(ticket), daemon);
+export function streamUrl(daemon: string, ticket: string, pdf = false) {
+  const url = new URL((pdf ? "file/pdf/" : "file/") + encodeURIComponent(ticket), daemon);
   url.protocol = url.protocol === "wss:" || url.protocol === "https:" ? "https:" : "http:";
   return url.href;
 }

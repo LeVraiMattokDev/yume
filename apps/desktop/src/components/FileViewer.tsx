@@ -12,7 +12,7 @@ import { useHighlighter } from "../lib/use-highlighter.ts";
 import { attempt, call, useApp, useHere, type ShownImage } from "../state/store.ts";
 import { FilePath } from "./FilePath.tsx";
 import { FindInCode } from "./FindInCode.tsx";
-import { IconClose, IconCopy, IconDiff, IconExternal, IconFile, IconFolder } from "./icons.tsx";
+import { IconClose, IconCopy, IconDiff, IconExpand, IconExternal, IconFile, IconFolder } from "./icons.tsx";
 import { Modal, PanelClosing, SoftButton } from "./Modal.tsx";
 import { ReviewButton, reviewSelection, useReview } from "./ReviewNote.tsx";
 
@@ -57,16 +57,12 @@ function ViewerModal({ name, image, children, onClose }: {
   );
 }
 
-/** Text stays in the explorer split. Media and message links open over the whole window. */
-function LocalPreview({ file: target, version, active = true, onShowChange, onClose }: Options & { file: LocalFile }) {
-  const { threadId, path, line } = target;
-  const place = useMemo(() => ({ path, line }), [path, line]);
-  const t = useT();
-  const here = useHere();
-  const [preview, setPreview] = useState<FileView | { error: string } | null>(null);
-  const source = useRef<HTMLDivElement>(null);
-  const scroller = useRef<HTMLDivElement>(null);
+type Preview = FileView | { error: string } | null;
 
+function LocalPreview({ file, ...options }: Options & { file: LocalFile }) {
+  const { threadId, path } = file;
+  const { version } = options;
+  const [preview, setPreview] = useState<Preview>(null);
   const closing = useContext(PanelClosing);
   const connection = useApp((s) => s.connection);
   const daemon = useApp((s) => s.target?.url);
@@ -81,7 +77,7 @@ function LocalPreview({ file: target, version, active = true, onShowChange, onCl
         if (cancelled) return;
         playing.current = "ticket" in p ? connection : null;
         // Keep the ticket bound to the issuing daemon even during a connection switch.
-        setSrc(daemon && "ticket" in p ? streamUrl(daemon, p.ticket) : undefined);
+        setSrc(daemon && "ticket" in p ? streamUrl(daemon, p.ticket, p.kind === "pdf") : undefined);
         setPreview(p);
       })
       .catch((err: unknown) => !cancelled && setPreview({ error: err instanceof Error ? err.message : String(err) }));
@@ -90,52 +86,73 @@ function LocalPreview({ file: target, version, active = true, onShowChange, onCl
     };
   }, [threadId, path, version, connection, daemon, closing]);
 
+  return <PreviewPane target={file} preview={preview} src={src} {...options} />;
+}
+
+/** Explorer keeps the selection and split when its expanded preview closes. */
+export function PreviewPane({ target, preview, src, version, active = true, onShowChange, onClose }: Options & {
+  target: LocalFile;
+  preview: Preview;
+  src?: string;
+}) {
+  const { threadId, path, line } = target;
+  const place = useMemo(() => ({ path, line }), [path, line]);
+  const t = useT();
+  const here = useHere();
+  const source = useRef<HTMLDivElement>(null);
+  const scroller = useRef<HTMLDivElement>(null);
   const text = preview && !("error" in preview) && preview.kind === "text" ? preview.content : undefined;
   const highlighter = useHighlighter(Boolean(text));
   const html = useMemo(() => text ? highlighter?.highlight(path, text) ?? null : null, [highlighter, path, text]);
 
   const file = preview && !("error" in preview) ? preview : null;
-  if (version === undefined || (file && file.kind !== "text")) {
-    if (!active) return null;
-    const name = basename(file?.path ?? path);
-    const system = (action: "open" | "reveal") => attempt(call("files.system", { threadId, path, action }));
-    return (
-      <ViewerModal name={name} onClose={onClose}>
-        {!preview ? <Notice>{t.common.loading}</Notice> : "error" in preview ? <Notice>{preview.error}</Notice> : (
-          <div className="flex flex-col gap-4">
-            <div className="flex items-center gap-3 text-xs text-ink-mute">
-              <FilePath path={preview.path} />
-              <span>{formatBytes(preview.size)}</span>
-            </div>
-            {preview.kind === "text" ? (
-              <div className="h-[60vh]">
-                <Code text={preview.content} html={html} truncated={preview.truncated ? t.files.truncated : null} place={place} scroller={scroller} />
-              </div>
-            ) : preview.kind === "binary" ? (
-              <div className="flex flex-col items-center gap-2 rounded-control bg-cloud-warm px-4 py-10 text-ink-soft">
-                <IconFile width={40} height={40} />
-                <strong className="max-w-full truncate">{name}</strong>
-                <span className="text-xs">{t.files.binary}</span>
-              </div>
-            ) : src && <Media key={src} kind={preview.kind} src={src} name={name} />}
-            {here && (
-              <div className="flex flex-wrap justify-end gap-2">
-                <SoftButton onClick={() => system("reveal")}><IconFolder width={16} height={16} />{t.files.showFolder}</SoftButton>
-                <SoftButton onClick={() => system("open")}><IconExternal width={16} height={16} />{t.files.openSystem}</SoftButton>
-              </div>
-            )}
-          </div>
-        )}
-      </ViewerModal>
-    );
-  }
+  const [expanded, setExpanded] = useState(false);
+  const name = basename(file?.path ?? path);
+  const system = (action: "open" | "reveal") => attempt(call("files.system", { threadId, path, action }));
+  const content = !preview ? <Notice>{t.common.loading}</Notice> : "error" in preview ? <Notice>{preview.error}</Notice> :
+    preview.kind === "text" ? (
+      <Code text={preview.content} html={html} truncated={preview.truncated ? t.files.truncated : null} place={place} scroller={scroller} />
+    ) : preview.kind === "binary" ? (
+      <div className="flex flex-col items-center gap-2 rounded-control bg-cloud-warm px-4 py-10 text-ink-soft">
+        <IconFile width={40} height={40} />
+        <strong className="max-w-full truncate">{name}</strong>
+        <span className="text-xs">{t.files.binary}</span>
+      </div>
+    ) : src && active && <Media key={src} kind={preview.kind} src={src} name={name} />;
+  const actions = here && file && (
+    <div className="flex flex-wrap justify-end gap-2">
+      <SoftButton onClick={() => system("reveal")}><IconFolder width={16} height={16} />{t.files.showFolder}</SoftButton>
+      {file.canOpen && <SoftButton onClick={() => system("open")}><IconExternal width={16} height={16} />{t.files.openSystem}</SoftButton>}
+    </div>
+  );
+  const details = file && (
+    <>
+      <FilePath path={file.path} className="text-xs" />
+      <span className="shrink-0 text-2xs text-ink-mute">{formatBytes(file.size)}</span>
+    </>
+  );
+  const modal = (
+    <ViewerModal name={name} onClose={version === undefined ? onClose : () => setExpanded(false)}>
+      <div className="flex flex-col gap-4">
+        <div className="flex items-center gap-3">{details}</div>
+        {text === undefined ? content : <div className="h-[60vh]">{content}</div>}
+        {actions}
+      </div>
+    </ViewerModal>
+  );
+  if (version === undefined) return modal;
 
   return (
     <section className="flex min-h-0 flex-1 flex-col" aria-label={path}>
       <div className="flex min-w-0 items-center gap-2 px-4 pt-2.5 pb-1.5">
-        <FilePath path={path} className="text-xs" />
+        {details ?? <FilePath path={path} className="text-xs" />}
         {text !== undefined && <ReviewButton target={() => ({ path, lines: selectedLines(source.current, text) })} />}
-        {preview && !("error" in preview) && <span className="shrink-0 text-2xs text-ink-mute">{formatBytes(preview.size)}</span>}
+        {file && file.kind !== "text" && (
+          <button type="button" onClick={() => setExpanded(true)} aria-label={t.files.expandPreview} title={t.files.expandPreview}
+            className="shrink-0 rounded-icon p-1 text-ink-mute hover:bg-cloud-line hover:text-ink">
+            <IconExpand width={15} height={15} />
+          </button>
+        )}
         {onShowChange && (
           <button
             type="button"
@@ -147,7 +164,7 @@ function LocalPreview({ file: target, version, active = true, onShowChange, onCl
             <IconDiff width={15} height={15} />
           </button>
         )}
-        {here && (
+        {here && text !== undefined && (
           <button
             type="button"
             onClick={() => attempt(call("files.open", { threadId, path, line }))}
@@ -178,13 +195,12 @@ function LocalPreview({ file: target, version, active = true, onShowChange, onCl
         </button>
       </div>
       {text !== undefined && <FindInCode view={scroller} kind="file" />}
-      <div ref={source} className="min-h-0 flex-1 px-3 pb-3">
-        {!preview ? (
-          <p className="px-1 text-sm text-ink-mute">{t.common.loading}</p>
-        ) : "error" in preview ? (
-          <Notice>{preview.error}</Notice>
-        ) : preview.kind === "text" && (
-          <Code text={preview.content} html={html} truncated={preview.truncated ? t.files.truncated : null} place={place} scroller={scroller} />
+      <div ref={source} className="yume-scroll min-h-0 flex-1 overflow-auto px-3 pb-3">
+        {expanded && active ? modal : (
+          <>
+            {content}
+            {text === undefined && actions}
+          </>
         )}
       </div>
     </section>
@@ -204,7 +220,13 @@ function Media({ kind, src, name }: { kind: StreamKind; src: string; name: strin
     case "audio":
       return <audio className="my-6 w-full" src={src} aria-label={name} controls onError={fail} />;
     case "pdf":
-      return <iframe className="h-[62vh] w-full rounded-control" title={name} src={src} referrerPolicy="no-referrer" onError={fail} />;
+      // Chromium blocks its PDF plugin in sandboxed frames. Only the PDF ticket route
+      // accepts this embed. The document sets no-referrer for object requests.
+      return (
+        <object className="h-[62vh] w-full rounded-control" aria-label={name} type="application/pdf" data={src} onError={fail}>
+          <Notice>{t.files.previewFailed}</Notice>
+        </object>
+      );
   }
 }
 

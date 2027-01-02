@@ -847,6 +847,7 @@ export const en = {
     showFolder: "Show in folder",
     openSystem: "Open with system app",
     previewFailed: "This file could not be previewed.",
+    expandPreview: "Expand preview",
     closePreview: "Close preview",
     binary: "Binary file, no preview",
     large: (size: string) => `Too large to preview (${size})`,

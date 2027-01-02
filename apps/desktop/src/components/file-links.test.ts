@@ -3,7 +3,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import { fileType } from "@yume/protocol";
 import { fileLink, streamUrl } from "../lib/paths.ts";
-import { ReplyText } from "./Markdown.tsx";
+import config from "../../src-tauri/tauri.conf.json?raw";
+import { ReplyText, sourceLink } from "./Markdown.tsx";
 
 vi.mock("../state/store.ts", () => ({ useApp: () => undefined }));
 vi.mock("../i18n/index.ts", () => ({ useT: () => ({}) }));
@@ -48,4 +49,25 @@ it("renders links in user messages without enabling reply-only interfaces", asyn
   const html = renderToStaticMarkup(createElement(Markdown, { text: "[source](src/index.ts#L5)", threadId: "one" }));
   expect(html).toContain('title="src/index.ts"');
   expect(html).toContain("source</button>");
+});
+
+it("does not fetch even an unlabeled remote Markdown image and restricts the webview sources", () => {
+  const html = render("![](https://example.org/pixel?data=secret)");
+  expect(html).not.toMatch(/<img|<link|<iframe|<object|\ssrc=/);
+  expect(html).toContain('href="https://example.org/pixel?data=secret"');
+  const policy: string = JSON.parse(config).app.security.csp;
+  const directives = policy.split(";").map((part) => part.trim());
+  const local = "http://127.0.0.1:*/file/ http://localhost:*/file/";
+  expect(directives).toContain("img-src 'self' data: blob: " + local);
+  expect(directives).toContain("media-src 'self' " + local);
+  expect(directives).toContain("object-src http://127.0.0.1:*/file/pdf/ http://localhost:*/file/pdf/");
+});
+
+it("routes source links to Files with the review line and keeps media and attachments in the viewer", () => {
+  expect(sourceLink("file:///work/src/code.ts#L8", "/work")).toEqual({ path: "src/code.ts", line: 8 });
+  expect(sourceLink("README.md", "/work")?.path).toBe("README.md");
+  for (const path of ["/attachments/thread/a.txt", "photo.png", "clip.mp4", "audio.ogg", "a.pdf", "a.zip"]) {
+    expect(sourceLink(path, "/work")).toBeNull();
+  }
+  expect(sourceLink("code.ts")).toBeNull();
 });

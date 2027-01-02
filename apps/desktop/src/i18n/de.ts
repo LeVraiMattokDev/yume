@@ -890,6 +890,7 @@ export const de: Messages = {
     showFolder: "Im Ordner anzeigen",
     openSystem: "Mit Systemanwendung öffnen",
     previewFailed: "Für diese Datei ist keine Vorschau verfügbar.",
+    expandPreview: "Vorschau vergrößern",
     closePreview: "Vorschau schließen",
     binary: "Binärdatei, keine Vorschau",
     large: (size: string) => `Zu groß für die Vorschau (${size})`,

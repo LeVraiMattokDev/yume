@@ -890,6 +890,7 @@ export const es: Messages = {
     showFolder: "Mostrar en carpeta",
     openSystem: "Abrir con la aplicación del sistema",
     previewFailed: "No se pudo mostrar la vista previa del archivo.",
+    expandPreview: "Ampliar vista previa",
     closePreview: "Cerrar vista previa",
     binary: "Archivo binario, sin vista previa",
     large: (size: string) => `Demasiado grande para la vista previa (${size})`,

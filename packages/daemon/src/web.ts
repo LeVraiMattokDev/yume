@@ -29,7 +29,7 @@ const POLICY = [
   "font-src 'self' data:",
   "connect-src 'self' ws://127.0.0.1:* ws://localhost:* wss:",
   "frame-src 'self' http: https:",
-  "object-src 'none'",
+  "object-src 'self'",
   "base-uri 'none'",
   "form-action 'none'",
   "frame-ancestors 'none'",

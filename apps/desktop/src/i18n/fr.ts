@@ -889,6 +889,7 @@ export const fr: Messages = {
     showFolder: "Afficher dans le dossier",
     openSystem: "Ouvrir avec l’application système",
     previewFailed: "Impossible d’afficher un aperçu de ce fichier.",
+    expandPreview: "Agrandir l’aperçu",
     closePreview: "Fermer l'aperçu",
     binary: "Fichier binaire, pas d'aperçu",
     large: (size: string) => `Trop lourd pour l'aperçu (${size})`,

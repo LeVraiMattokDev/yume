@@ -22,7 +22,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; img-src 'self' data: blob: http://127.0.0.1:*/file/ http://localhost:*/file/ https:; media-src 'self' http://127.0.0.1:*/file/ http://localhost:*/file/ https:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost ws://127.0.0.1:* ws://localhost:* wss:; frame-src http: https:"
+      "csp": "default-src 'self'; img-src 'self' data: blob: http://127.0.0.1:*/file/ http://localhost:*/file/; media-src 'self' http://127.0.0.1:*/file/ http://localhost:*/file/; object-src http://127.0.0.1:*/file/pdf/ http://localhost:*/file/pdf/; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost ws://127.0.0.1:* ws://localhost:* wss:; frame-src http: https:"
     }
   },
   "bundle": {

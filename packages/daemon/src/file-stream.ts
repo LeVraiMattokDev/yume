@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { pipeline } from "node:stream/promises";
 import { fileType, type FileView } from "@yume/protocol";
+import { canOpenDocument } from "./file-system.ts";
 import { textPreview, withView, type FileRoots } from "./files.ts";
 
 interface Grant {
@@ -31,30 +32,41 @@ export class FileStreams {
   view(session: object, threadId: string, path: string): Promise<FileView> {
     return withView<FileView>(this.roots(threadId), path, async (at, handle, size) => {
       const type = fileType(at.real);
-      if (!type) return textPreview(handle, at.path, size);
-      if (type.kind === "binary") return { path: at.path, size, kind: type.kind };
-      // The WebSocket may have closed while the file was opening.
-      if (this.revoked.has(session)) throw new Error("Session closed");
+      const canOpen = canOpenDocument(at.real, Boolean((await handle.stat()).mode & 0o111));
+      if (!type) return { ...await textPreview(handle, at.path, size), canOpen };
+      if (type.kind === "binary") return { path: at.path, size, canOpen, kind: type.kind };
       const ticket = randomBytes(32).toString("hex");
       for (const [key, grant] of this.grants) if (grant.expires <= Date.now()) this.grants.delete(key);
       if (this.grants.size >= 1024) this.grants.delete(this.grants.keys().next().value!);
-      this.grants.set(ticket, { session, threadId, path, real: at.real, mime: type.mime, expires: Date.now() + lifetime });
-      return { path: at.path, size, kind: type.kind, ticket };
+      const grant = { session, threadId, path, real: at.real, mime: type.mime, expires: Date.now() + lifetime };
+      // No async boundary between the final session check and publication.
+      if (this.revoked.has(session)) throw new Error("Session closed");
+      this.grants.set(ticket, grant);
+      return { path: at.path, size, canOpen, kind: type.kind, ticket };
     });
   }
 
-  async serve(ticket: string, req: IncomingMessage, res: ServerResponse) {
+  async serve(resource: string, req: IncomingMessage, res: ServerResponse) {
     res.setHeader("Cache-Control", "private, no-store");
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Referrer-Policy", "no-referrer");
     res.setHeader("Content-Security-Policy", "default-src 'none'; object-src 'self'; style-src 'unsafe-inline'; base-uri 'none'");
+    const pdf = resource.startsWith("pdf/");
+    const ticket = pdf ? resource.slice(4) : resource;
     const grant = this.grants.get(ticket);
-    if (!grant || grant.expires <= Date.now()) return res.writeHead(401).end();
+    if (!grant || this.revoked.has(grant.session) || pdf !== (grant.mime === "application/pdf") || grant.expires <= Date.now()) return res.writeHead(401).end();
     if (req.method !== "GET" && req.method !== "HEAD") return res.writeHead(405, { Allow: "GET, HEAD" }).end();
     try {
       await withView(this.roots(grant.threadId), grant.path, async (at, handle, size) => {
-        if (this.grants.get(ticket) !== grant || at.real !== grant.real) throw new Error("File changed");
+        if (this.revoked.has(grant.session) || this.grants.get(ticket) !== grant || grant.expires <= Date.now()) {
+          res.writeHead(401).end();
+          return;
+        }
+        if (at.real !== grant.real) throw new Error("File changed");
         grant.expires = Date.now() + lifetime;
+        if (grant.mime === "image/svg+xml") {
+          res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox");
+        }
         res.setHeader("Accept-Ranges", "bytes");
         res.setHeader("Content-Type", grant.mime);
         const range = req.headers.range;

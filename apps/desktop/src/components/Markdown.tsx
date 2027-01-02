@@ -1,15 +1,17 @@
 import { createContext, isValidElement, memo, useContext, useEffect, useMemo, useState, type MouseEvent, type ReactNode } from "react";
 import ReactMarkdown, { defaultUrlTransform, type Components, type ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { fileType } from "@yume/protocol";
 import { cx } from "@yume/ui";
 import { useT } from "../i18n/index.ts";
 import { fenceClosed } from "../lib/chat-ui.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { openExternal } from "../lib/open-external.ts";
 import { fileIn, fileLink } from "../lib/paths.ts";
+import { isPhone } from "../lib/phone.ts";
 import { soFar } from "../lib/streaming.ts";
 import { useHighlighter } from "../lib/use-highlighter.ts";
-import { call, set, useApp } from "../state/store.ts";
+import { call, getState, set, showFile, useApp } from "../state/store.ts";
 import { ChatUi } from "./ChatUi.tsx";
 import { menuPoint, openContextMenu } from "./ContextMenu.tsx";
 import { CopyButton } from "./CopyButton.tsx";
@@ -83,6 +85,12 @@ function CodeBlock({ language, text, streaming = false }: { language?: string; t
   );
 }
 
+/** Only project source links can use the active thread's review tools. */
+export function sourceLink(href: string, cwd?: string) {
+  const local = cwd && fileIn(href, cwd);
+  return local && !fileType(local.path) ? local : null;
+}
+
 /** Keep local paths out of browser navigation. Remote links only leave the app on click. */
 function Link({ href = "", children }: { href?: string; children?: ReactNode }) {
   const t = useT();
@@ -92,8 +100,14 @@ function Link({ href = "", children }: { href?: string; children?: ReactNode }) 
   if (!web && !file) return <span title={href || undefined}>{children}</span>;
   const follow = (e: MouseEvent) => {
     e.preventDefault();
-    if (file && threadId) set({ viewer: { threadId, ...file } });
-    else if (web) void openExternal(href).catch(() => {});
+    if (file && threadId) {
+      // Project source links belong in Files, with search, review and editor actions.
+      const state = getState();
+      const cwd = state.activeThreadId === threadId && !isPhone() && state.threads.find((thread) => thread.id === threadId && !thread.bakuId)?.cwd;
+      const local = sourceLink(href, cwd || undefined);
+      if (local) showFile(threadId, local.path, local.line);
+      else set({ viewer: { threadId, ...file } });
+    } else if (web) void openExternal(href).catch(() => {});
   };
   const place = file?.path ?? href;
   const menu = (e: MouseEvent<HTMLElement>) => {

@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { fileType } from "@yume/protocol";
+import { fileHandlers } from "../src/server.ts";
 import { FileStreams } from "../src/file-stream.ts";
 import { systemCommand } from "../src/file-system.ts";
 import { canLinkFiles } from "./fixtures/links.ts";
@@ -45,7 +46,7 @@ afterAll(() => {
 
 it("resolves paths and file URLs within the worktree and the thread's attachments", async () => {
   for (const path of ["my clip.MP4", movie, pathToFileURL(movie).href + "#L3"]) {
-    expect(await view(path)).toEqual({ path: "my clip.MP4", kind: "video", size: 10, ticket: expect.any(String) });
+    expect(await view(path)).toEqual({ path: "my clip.MP4", kind: "video", size: 10, canOpen: true, ticket: expect.any(String) });
   }
   expect(await (await fetch(await link(join(attachments, "clip.mp4")))).text()).toBe("attachment");
   expect(await view("code.ts")).toMatchObject({ kind: "text", content: "export {};" });
@@ -112,6 +113,54 @@ it("limits inline types and keeps shell characters literal in OS arguments", () 
   expect(systemCommand(path, "open", false, "linux")).toEqual(["gio", ["open", path]]);
   expect(systemCommand(path, "reveal", false, "linux")).toEqual(["xdg-open", ["/work"]]);
   expect(() => systemCommand("/work/run.sh", "open", true, "linux")).toThrow();
-  expect(systemCommand("run.cmd", "open", false, "win32")[0]).toBe("OpenWith.exe");
-  expect(systemCommand("run.command", "open", false, "darwin")[1]).toEqual(["-t", "run.command"]);
+});
+
+it.each(["linux", "darwin", "win32"] as const)("refuses unsafe handlers without relying on execute permissions on %s", (platform) => {
+  const extensions = "jar exe msi sh AppImage deb rpm bat cmd desktop ps1 vbs com scr pif html htm py pl rb dmg pkg apk run bin elf so dll command svg unknown";
+  for (const ext of extensions.split(" ")) {
+    const path = "/work/name." + ext;
+    expect(() => systemCommand(path, "open", false, platform), ext).toThrow();
+    expect(() => systemCommand(path, "reveal", true, platform)).not.toThrow();
+  }
+  if (platform !== "win32") expect(() => systemCommand("/work/movie.mp4", "open", true, platform)).toThrow();
+});
+
+it("passes Windows Explorer one verbatim selection argument", () => {
+  const path = String.raw`C:\Some folder\a,b.exe`;
+  expect(systemCommand(path, "reveal", false, "win32")).toEqual(["explorer.exe", [`/select,"${path}"`], { windowsVerbatimArguments: true }]);
+});
+
+it("allows paired reads and views but restricts system actions to local owners", async () => {
+  const roots = () => ({ cwd, attachments });
+  const local = fileHandlers(roots, streams, "local");
+  const paired = { device: "phone" };
+  const request = { threadId: "one", path: "code.ts", action: "open" as const };
+  expect(await local["files.read"](request)).toMatchObject({ kind: "text" });
+  expect(await local["files.view"](request, paired)).toMatchObject({ kind: "text", canOpen: false });
+  expect(() => local["files.system"](request, paired)).toThrow(/Only from the computer/);
+  expect(() => fileHandlers(roots, streams, "remote")["files.system"](request, { device: null })).toThrow(/running Yume/);
+  await expect(local["files.system"](request, { device: null })).rejects.toThrow(/cannot be opened/);
+});
+
+it("rejects a ticket while its file is still being opened", async () => {
+  const client = {};
+  const pending = streams.view(client, "one", movie);
+  streams.revoke(client);
+  await expect(pending).rejects.toThrow("Session closed");
+});
+
+it("sandboxes direct SVG navigation and restricts the PDF route to PDF grants", async () => {
+  writeFileSync(join(cwd, "image.svg"), "<svg><script>alert(1)</script></svg>");
+  writeFileSync(join(cwd, "doc.pdf"), "%PDF-1.7");
+  const svg = await link("image.svg");
+  const response = await fetch(svg);
+  expect(response.headers.get("content-type")).toBe("image/svg+xml");
+  expect(response.headers.get("content-security-policy")).toBe("default-src 'none'; style-src 'unsafe-inline'; sandbox");
+  expect((await fetch(svg.replace(origin, origin + "pdf/"))).status).toBe(401);
+  const pdf = await link("doc.pdf");
+  expect((await fetch(pdf)).status).toBe(401);
+  const embedded = await fetch(pdf.replace(origin, origin + "pdf/"), { headers: { Range: "bytes=0-3" } });
+  expect(embedded.headers.get("content-type")).toBe("application/pdf");
+  expect(embedded.headers.get("referrer-policy")).toBe("no-referrer");
+  expect(await embedded.text()).toBe("%PDF");
 });
