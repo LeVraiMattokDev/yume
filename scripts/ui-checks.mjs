@@ -1951,6 +1951,7 @@ async function commitChecks(page) {
   await settings.waitFor();
   check(await moon.isVisible(), "Moon preference lost after reload");
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator(".clairiere").waitFor({ state: "hidden" });
   if (!(await page.locator(".thread-rail").isVisible())) await page.getByRole("button", { name: "Back", exact: true }).first().click();
   await page.locator(".thread-rail").waitFor();
   await moon.waitFor();
