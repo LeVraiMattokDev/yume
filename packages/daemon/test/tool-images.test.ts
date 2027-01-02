@@ -1,7 +1,8 @@
 import { existsSync, readdirSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, expect, it } from "vitest";
+import { afterAll, expect, it, vi } from "vitest";
+import * as attachments from "../src/attachments.ts";
 import { MAX_IMAGE_BYTES, readPreview } from "../src/files.ts";
 import { AcpUpdateMapper } from "../src/providers/acp.ts";
 import { AgyStreamParser } from "../src/providers/antigravity.ts";
@@ -32,6 +33,20 @@ it("creates the complete attachment path on the first read in an empty data dire
   if (ref?.kind !== "attachment") throw new Error("Missing attachment");
   expect(ref.path).toMatch(/^[\w-]{8}\/image\.png$/);
   expect(await readPreview(join(root, "attachments", "first"), ref.path)).toMatchObject({ dataUrl: inline });
+});
+
+it("stores an image when its attachment subfolder already exists", async () => {
+  const root = join(dir, "attachments", "existing");
+  const folder = join(root, "prepared");
+  mkdirSync(folder, { recursive: true });
+  const path = vi.spyOn(attachments, "attachmentPath").mockReturnValueOnce(join(folder, "image.png"));
+  try {
+    const [ref] = storeToolImages([inline], cwd, dir, "existing");
+    expect(ref).toEqual({ kind: "attachment", path: "prepared/image.png" });
+    expect(await readPreview(root, "prepared/image.png")).toMatchObject({ dataUrl: inline });
+  } finally {
+    path.mockRestore();
+  }
 });
 
 it("removes tool images through thread deletion and drains the trash", async () => {

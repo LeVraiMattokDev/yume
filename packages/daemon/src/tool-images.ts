@@ -23,7 +23,7 @@ export function storeToolImages(sources: string[], cwd: string, dataDir: string,
         if (!bytes.length || bytes.length > remaining) return unavailable;
         remaining -= bytes.length;
         const path = attachmentPath(dataDir, threadId, `image.${prefix[1]!.toLowerCase()}`);
-        if (!mkdirSync(dirname(path), { recursive: true })) return unavailable;
+        mkdirSync(dirname(path), { recursive: true });
         writeFileSync(path, bytes, { flag: "wx" });
         return { kind: "attachment", path: relative(attachments, path).split(sep).join("/") };
       }
