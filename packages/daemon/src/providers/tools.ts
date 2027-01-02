@@ -16,6 +16,10 @@ const str = (i: Input, ...keys: string[]) => {
   return undefined;
 };
 
+export function toolFile(i: Input) {
+  return str(i, "file_path", "filePath", "image_path", "path", "Path", "absolute_path", "notebook_path", "TargetFile", "target_file", "AbsolutePath");
+}
+
 /** Same, for what may be empty: an edit that only takes text away. */
 const text = (i: Input, ...keys: string[]) => keys.map((k) => i[k]).find((v) => typeof v === "string");
 
@@ -74,7 +78,7 @@ export function editDiff(path: string, before: string, after: string, file = pat
 export function classifyTool(rawName: string, rawInput: unknown): ToolDescription {
   const name = rawName.replace(/ToolCall$/, "");
   const i = (rawInput && typeof rawInput === "object" ? rawInput : {}) as Input;
-  const file = str(i, "file_path", "filePath", "image_path", "path", "Path", "absolute_path", "notebook_path", "TargetFile", "target_file", "AbsolutePath");
+  const file = toolFile(i);
   const cmd = str(i, "command", "CommandLine", "cmd");
   const pattern = str(i, "pattern", "Query", "query", "glob", "SearchPath");
   const key = name.toLowerCase();

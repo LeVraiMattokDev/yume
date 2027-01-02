@@ -37,7 +37,7 @@ import type { ThreadService } from "./threads.ts";
 import { probePage } from "./browser.ts";
 import { FileStreams } from "./file-stream.ts";
 import { systemFile } from "./file-system.ts";
-import { externalImagePath, listFolder, OutsideView, readExternalImage, readPreview, type FileRoots } from "./files.ts";
+import { externalImagePath, listFolder, readPreview, withExternal, type FileRoots } from "./files.ts";
 import { findFiles, invalidateFileIndex } from "./find-files.ts";
 import { serveFrame } from "./frame.ts";
 import { sessionFor } from "./handoff.ts";
@@ -120,34 +120,31 @@ function requireOwner(session: Pick<Session, "device">) {
   if (session.device !== null) throw new RpcError("unauthorized", "Only from the computer");
 }
 
-/** The dispatcher authenticates every RPC. Only the owner can preview external tool images.
+/** The dispatcher authenticates every RPC. Only the owner can access external files.
  * Launching an application also requires a local daemon. */
-export function fileHandlers(roots: (id: string) => FileRoots, streams: FileStreams, mode: DaemonConfig["mode"], hasImage: (threadId: string, path: string) => boolean) {
+export function fileHandlers(roots: (id: string) => FileRoots, streams: FileStreams, mode: DaemonConfig["mode"], hasReference: (threadId: string, path: string) => boolean) {
   type FileRequest = { threadId: string; path: string };
-  function external(threadId: string, file: string, session: Pick<Session, "device">) {
+  const authorize = (threadId: string, session: Pick<Session, "device">) => (path: string) => {
     requireOwner(session);
-    const path = externalImagePath(file);
-    if (!path || !hasImage(threadId, path)) throw new RpcError("bad_request", "Path outside the project");
-    return readExternalImage(path);
-  }
+    return hasReference(threadId, path);
+  };
   return {
     "files.read": async (p: FileRequest, session: Pick<Session, "device">) => {
-      const { cwd } = roots(p.threadId);
-      return isAbsolute(p.path) ? external(p.threadId, p.path, session) : readPreview(cwd, p.path);
+      const base = roots(p.threadId);
+      if (!isAbsolute(p.path)) return readPreview(base.cwd, p.path);
+      const path = externalImagePath(p.path);
+      if (!path) throw new RpcError("bad_request", "Path outside the project");
+      return withExternal(base, path, authorize(p.threadId, session), async (_, _handle, size, inline) => {
+        if (inline?.kind !== "image") throw new RpcError("bad_request", "Path outside the project");
+        return { path, size, ...inline };
+      });
     },
-    "files.view": async (p: FileRequest, session: Pick<Session, "device">) => {
-      try {
-        return await streams.view(session, p.threadId, p.path);
-      } catch (err) {
-        if (!(err instanceof OutsideView)) throw err;
-        // Return the validated bytes directly. A stream could reopen a different file.
-        return { ...await external(p.threadId, err.path, session), canOpen: false };
-      }
-    },
+    "files.view": (p: FileRequest, session: Pick<Session, "device">) =>
+      streams.view(session, p.threadId, p.path, authorize(p.threadId, session)),
     "files.system": (p: FileRequest & { action: "open" | "reveal" }, session: Pick<Session, "device">) => {
       requireOwner(session);
       if (mode !== "local") throw new RpcError("bad_request", "Files open on the computer running Yume only.");
-      return systemFile(roots(p.threadId), p.path, p.action);
+      return systemFile(roots(p.threadId), p.path, p.action, authorize(p.threadId, session));
     },
   };
 }
@@ -414,7 +411,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     "files.openInEditor": (p) => openFolder(p.threadId, openFolderInEditor),
     "files.list": (p) => listFolder(rootOf(p), p.path),
     "files.find": (p) => findFiles(rootOf(p), p.query, p.mode),
-    ...fileHandlers(fileRoots, streams, config.mode, (id, path) => turns.hasExternalImage(id, path)),
+    ...fileHandlers(fileRoots, streams, config.mode, (id, path) => turns.hasFileReference(id, path)),
     // Rooted at the thread's own attachments folder: a name cannot reach another thread or anything else.
     "attachments.read": (p) => readPreview(join(config.dataDir, "attachments", requireThread(p.threadId).id), p.file),
     "browser.probe": (p) => probePage(p.url, { policy: config.mode }),

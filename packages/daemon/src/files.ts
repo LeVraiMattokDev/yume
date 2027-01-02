@@ -1,6 +1,8 @@
+import { isUtf8 } from "node:buffer";
 import { type BigIntStats, constants, type Dirent, existsSync } from "node:fs";
 import { type FileHandle, lstat, open, opendir, readlink, realpath, stat } from "node:fs/promises";
-import { isAbsolute, relative, resolve, sep } from "node:path";
+import { homedir } from "node:os";
+import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 import { fileType, type FileEntry, type FileListing, type FilePreview } from "@yume/protocol";
 import { RpcError } from "./errors.ts";
 
@@ -191,15 +193,26 @@ export async function readPreview(root: string, rel: string): Promise<FilePrevie
   });
 }
 
-/** Restrict the exception to native absolute paths and supported raster formats. */
-export function externalImagePath(file: string): string | undefined {
-  if (!isAbsolute(file) || file.includes("\0") || file.split(/[/\\]/).includes("..") || /^[/\\]{2}/.test(file)) return;
-  if (sep === "\\" && !/^[a-z]:[/\\][^:]*$/i.test(file)) return;
-  const path = resolve(file);
-  if (["image/png", "image/apng", "image/jpeg", "image/gif", "image/webp", "image/avif"].includes(imageType(path) ?? "")) return path;
+function expandHome(file: string) {
+  return file.startsWith("~/") ? homedir() + file.slice(1) : file;
 }
 
-function matchesImage(bytes: Buffer, mime: string) {
+export function externalPath(file: string): string | undefined {
+  file = expandHome(file);
+  if (sep === "\\") file = file.replace(/^\/(?=[a-z]:\/)/i, "");
+  if (!isAbsolute(file) || file.includes("\0") || file.split(/[/\\]/).includes("..") || /^[/\\]{2}/.test(file)) return;
+  if (sep === "\\" && !/^[a-z]:[/\\][^:]*$/i.test(file)) return;
+  return resolve(file);
+}
+
+export function externalImagePath(file: string): string | undefined {
+  const path = externalPath(file);
+  if (path && ["image/png", "image/apng", "image/jpeg", "image/gif", "image/webp", "image/avif"].includes(imageType(path) ?? "")) return path;
+}
+
+function matchesSignature(bytes: Buffer, mime: string) {
+  // ISO media identifies itself after a box size. Refuse executable headers in that slot.
+  if (bytes.toString("latin1", 0, 4).match(/^(MZ|\x7fELF|#!)/)) return false;
   const tag = (start: number, end: number) => bytes.toString("latin1", start, end);
   switch (mime) {
     case "image/png":
@@ -208,21 +221,57 @@ function matchesImage(bytes: Buffer, mime: string) {
     case "image/gif": return ["GIF87a", "GIF89a"].includes(tag(0, 6));
     case "image/webp": return tag(0, 4) === "RIFF" && tag(8, 12) === "WEBP" && ["VP8 ", "VP8L", "VP8X"].includes(tag(12, 16));
     case "image/avif": return tag(4, 8) === "ftyp" && ["avif", "avis"].includes(tag(8, 12));
+    case "application/pdf": return tag(0, 5) === "%PDF-";
+    case "video/mp4":
+    case "audio/mp4":
+    case "video/quicktime":
+    case "video/3gpp":
+      return tag(4, 8) === "ftyp" && /^(isom|iso[2-9]|mp4[12]|avc1|M4[AV] |qt  |3g[p2].|dash|MSNV)$/.test(tag(8, 12));
+    case "video/webm":
+    case "audio/webm":
+    case "video/x-matroska": return tag(0, 4) === "\x1aE\xdf\xa3";
+    case "audio/ogg":
+    case "video/ogg": return tag(0, 4) === "OggS";
+    case "video/x-msvideo": return tag(0, 4) === "RIFF" && tag(8, 12) === "AVI ";
+    case "video/mpeg": return ["\0\0\x01\xba", "\0\0\x01\xb3"].includes(tag(0, 4));
+    case "audio/wav": return tag(0, 4) === "RIFF" && tag(8, 12) === "WAVE";
+    case "audio/flac": return tag(0, 4) === "fLaC";
+    case "audio/aiff": return tag(0, 4) === "FORM" && ["AIFF", "AIFC"].includes(tag(8, 12));
+    case "audio/mpeg": return tag(0, 3) === "ID3" || /^\xff[\xfb\xfa\xf3\xf2\xe3\xe2]/.test(tag(0, 2));
+    case "audio/aac": return /^\xff[\xf0\xf1\xf8\xf9]/.test(tag(0, 2));
     default: return false;
   }
 }
 
-/** Caller has authorized this exact normalized path. Reject symlinks, including parent folders. */
-export async function readExternalImage(path: string) {
-  const mime = imageType(path);
-  const entry = await lstat(path).catch(() => null);
-  if (!mime || !entry?.isFile() || (await realpath(path).catch(() => null)) !== path) throw outside();
-  return retry(() => withFile(path, path, async (handle, size) => {
-    if (size > MAX_IMAGE_BYTES) throw outside();
-    const bytes = await readStart(handle, size);
-    if (bytes.length !== size || !matchesImage(bytes, mime)) throw outside();
-    return { kind: "image" as const, path, size, dataUrl: `data:${mime};base64,${bytes.toString("base64")}` };
-  }));
+export type AuthorizeFile = (path: string) => boolean;
+type Inline = { kind: "image"; dataUrl: string } | { kind: "text"; content: string; truncated: false };
+export type ViewReader<T> = (at: { path: string; real: string; external?: boolean }, handle: FileHandle, size: number, inline?: Inline) => Promise<T>;
+
+/** Authorize before probing the file. Check the same handle used for inline bytes or a range. */
+export function withExternal<T>(roots: FileRoots, path: string, authorize: AuthorizeFile, use: ViewReader<T>) {
+  return retry(async () => {
+    if (!authorize(path) || inside(dirname(roots.attachments), path)) throw outside();
+    const type = fileType(path);
+    if (type?.kind === "binary") throw outside();
+    const entry = await lstat(path).catch(() => null);
+    if (!entry?.isFile() || (await realpath(path).catch(() => null)) !== path) throw outside();
+    return withFile(path, path, async (handle, size) => {
+      const at = { path, real: path, external: true };
+      if (!type) {
+        if (size > MAX_TEXT_BYTES) throw outside();
+        const bytes = await readStart(handle, size);
+        if (bytes.length !== size || bytes.includes(0) || isBinary(bytes) || !isUtf8(bytes)) throw outside();
+        return use(at, handle, size, { kind: "text", content: bytes.toString("utf8"), truncated: false });
+      }
+      const image = type.kind === "image";
+      if (image && size > MAX_IMAGE_BYTES) throw outside();
+      const bytes = await readStart(handle, image ? size : Math.min(size, 16));
+      if (!matchesSignature(bytes, type.mime)) throw outside();
+      if (!image) return use(at, handle, size);
+      if (bytes.length !== size) throw outside();
+      return use(at, handle, size, { kind: "image", dataUrl: `data:${type.mime};base64,${bytes.toString("base64")}` });
+    });
+  });
 }
 
 export async function textPreview(handle: FileHandle, path: string, size: number) {
@@ -238,8 +287,8 @@ export interface FileRoots {
   attachments: string;
 }
 
-/** Only a valid absolute path outside both viewer roots can request a tool image. */
-export class OutsideView extends RpcError {
+/** Only absolute paths outside both viewer roots can request thread authorization. */
+class OutsideView extends RpcError {
   constructor(readonly path: string) {
     super("bad_request", "Path outside the project");
   }
@@ -247,6 +296,7 @@ export class OutsideView extends RpcError {
 
 /** Raw paths from the explorer stay literal. File URLs are decoded once, before checking segments. */
 export async function locateView({ cwd, attachments }: FileRoots, path: string): Promise<Located> {
+  path = expandHome(path);
   if (/^file:/i.test(path)) {
     if (!/^file:\/\/(localhost)?\//i.test(path)) throw outside();
     try {
@@ -268,9 +318,17 @@ export async function locateView({ cwd, attachments }: FileRoots, path: string):
   throw new OutsideView(path);
 }
 
-export function withView<T>(roots: FileRoots, path: string, use: (at: Located, handle: FileHandle, size: number) => Promise<T>) {
+export function withView<T>(roots: FileRoots, path: string, authorize: AuthorizeFile | undefined, use: ViewReader<T>) {
   return retry(async () => {
-    const at = await locateView(roots, path);
+    let at: Located;
+    try {
+      at = await locateView(roots, path);
+    } catch (err) {
+      if (!(err instanceof OutsideView) || !authorize) throw err;
+      const normalized = externalPath(err.path);
+      if (!normalized) throw outside();
+      return withExternal(roots, normalized, authorize, use);
+    }
     if (!(await stat(at.real).catch(changed)).isFile()) throw notRegular();
     return withFile(at.base, at.real, (handle, size) => use(at, handle, size));
   });

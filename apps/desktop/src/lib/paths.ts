@@ -1,3 +1,4 @@
+import { fileLink } from "@yume/protocol";
 import { getT } from "../i18n/index.ts";
 import { formatFixed } from "./format.ts";
 
@@ -32,29 +33,11 @@ export function pathIn(name: string, cwd: string): string | null {
   return path.split("/").filter((part) => part && part !== ".").join("/") || null;
 }
 
-/** Decode the path after taking off the link's line or fragment, so a literal %23L7 stays in the filename. */
-export function fileLink(href: string): { path: string; line?: number } | null {
-  href = href.replace(/^workspace:\/{1,3}/i, "");
-  const hash = href.indexOf("#");
-  const at = hash < 0 ? /:(\d+)(?::\d+)?$/.exec(href) : /^#L?(\d+)(?:-L?\d+)?$/i.exec(href.slice(hash));
-  let name = href.slice(0, hash < 0 ? at?.index : hash);
-  if (/^file:\/\//i.test(name)) {
-    name = name.slice(7).replace(/^localhost(?=\/)/i, "");
-    if (!/^(?:\/|[a-z]:[\\/])/i.test(name)) return null;
-  }
-  try {
-    name = decodeURIComponent(name);
-  } catch {
-    // A "%" in the name of a file.
-  }
-  if (!name || name.startsWith("//") || name.endsWith("/") || name.includes("\0") || name.split(/[/\\]/).includes("..")) return null;
-  if (/^[a-z][a-z0-9+.\-]*:/i.test(name) && !/^[a-z]:[/\\]/i.test(name)) return null;
-  const line = Number(at?.[1]);
-  return { path: name, line: Number.isSafeInteger(line) && line > 0 ? line : undefined };
-}
+export { fileLink };
 
 export function fileIn(href: string, cwd: string): { path: string; line?: number } | null {
   const file = fileLink(href);
+  if (file?.path.startsWith("~/")) return null;
   const path = file && pathIn(file.path, cwd);
   return path ? { path, line: file?.line } : null;
 }

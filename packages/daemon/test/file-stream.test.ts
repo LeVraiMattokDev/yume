@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -213,3 +213,32 @@ it.each(["text/plain", "text/html", "application/zip", "application/pdfx", "vide
     expect(await response.text()).toBe("");
   },
 );
+
+it("rechecks external authorization, signature and symlinks for every range", async () => {
+  const path = join(dir, "promo.mp4");
+  const real = realpathSync(dir);
+  const target = join(real, "promo.mp4");
+  const bytes = "\0\0\0\x18ftypisom0123456789";
+  writeFileSync(path, bytes);
+  let referenced = true;
+  const handlers = fileHandlers(() => ({ cwd, attachments }), streams, "local",
+    (id, file) => referenced && id === "one" && file === target);
+  const result = await handlers["files.view"]({ threadId: "one", path: target }, { device: null });
+  if (!("ticket" in result)) throw new Error("Missing ticket");
+  const seek = () => fetch(origin + result.ticket, { headers: { Range: "bytes=12-14" } });
+  const range = await seek();
+  expect(range.status).toBe(206);
+  expect(await range.text()).toBe("012");
+  referenced = false;
+  expect((await seek()).status).toBe(404);
+  referenced = true;
+  writeFileSync(path, "not a movie");
+  expect((await seek()).status).toBe(404);
+  rmSync(path);
+  if (canLinkFiles) {
+    const replacement = join(dir, "replacement.mp4");
+    writeFileSync(replacement, bytes);
+    symlinkSync(replacement, path);
+  }
+  expect((await seek()).status).toBe(404);
+});

@@ -1,4 +1,4 @@
-import { resolve } from "node:path";
+import { basename, resolve } from "node:path";
 import { and, asc, desc, eq, gte, inArray, isNull, notInArray, sql } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import type { ExecutionMode, LocalUsage, McpServerConfig, McpTransportConfig, Message, MessagePart, Project, Thread, ThreadWorktree, TurnUsage } from "@yume/protocol";
@@ -183,10 +183,11 @@ export class Store {
     return this.db.select().from(messages).where(eq(messages.threadId, threadId)).orderBy(asc(messages.createdAt), sql`rowid`).all();
   }
 
-  /** Narrow candidates before decoding JSON. Only structured tool parts can authorize a read. */
-  imageMessages(threadId: string, path: string) {
+  /** A basename or encoded link only narrows candidates. Check whole references in decoded parts. */
+  fileMessages(threadId: string, path: string) {
+    const name = JSON.stringify(basename(path)).slice(1, -1);
     return this.db.select({ id: messages.id, parts: messages.parts }).from(messages)
-      .where(and(eq(messages.threadId, threadId), eq(messages.role, "assistant"), sql`instr(${messages.parts}, ${JSON.stringify(path)}) > 0`))
+      .where(and(eq(messages.threadId, threadId), sql`(instr(${messages.parts}, ${name}) > 0 or instr(${messages.parts}, '%') > 0)`))
       .all();
   }
 
