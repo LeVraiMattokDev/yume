@@ -102,7 +102,17 @@ jobs:
         env:
           CHROMIUM_PATH: /usr/bin/google-chrome
           YUME_CHECK_LOCALES: ${{ matrix.locales }}
+          YUME_CHECK_CAPTURES: ${{ runner.temp }}/ui-check
         run: pnpm check:ui
+
+      - name: Upload what was on screen
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: ui-check-${{ matrix.locales }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ui-check
+          if-no-files-found: ignore
+          retention-days: 7
 
   rust:
     name: Desktop shell (Rust)

@@ -1,5 +1,5 @@
 /** Disconnect between a real demo mutation and its response. Never send these probes to an ordinary service. */
-export async function interruptionChecks(page, { check, open, locale, url, runningThread }) {
+export async function interruptionChecks(page, { check, open, capture, locale, url, runningThread }) {
   await page.evaluate(async () => {
     const { getState } = await import("/src/state/store.ts");
     const { daemon, providers } = getState();
@@ -9,7 +9,7 @@ export async function interruptionChecks(page, { check, open, locale, url, runni
   await otherWindowDraftChecks(page, check, url, runningThread);
   await recoveryReloadChecks(page, check, runningThread);
   await rewindRaceChecks(page, check, open, locale);
-  await lostReplyChecks(page, check);
+  await lostReplyChecks(page, check, capture);
 }
 
 /** Retain one successful WebSocket response. Other frames and requests go through normally. */
@@ -302,7 +302,7 @@ async function rewindRaceChecks(page, check, open, locale) {
 }
 
 /** Cut an authenticated connection after the daemon has accepted a change, before the requester receives its answer. */
-async function lostReplyChecks(page, check) {
+async function lostReplyChecks(page, check, capture) {
   const threadId = await page.evaluate(async () => {
     const store = await import("/src/state/store.ts");
     const { call, getState } = store;
@@ -391,6 +391,9 @@ async function lostReplyChecks(page, check) {
     await ready(3);
     const afterRewind = await inspect();
     check(afterRewind.draft === "Check the draft\n\nSecond\n\nFollow-up" && afterRewind.files?.join() === "WA==,b2s=", "delivery: lost the rewound message or duplicated an attachment");
+  } catch (error) {
+    await capture();
+    throw error;
   } finally {
     await page.evaluate(async (threadId) => {
       const { store, send } = window.fault;
