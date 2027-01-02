@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
-import { streamUrl } from "../lib/paths.ts";
+import { streamSource } from "../lib/paths.ts";
 import type { FileView } from "@yume/protocol";
 import { PreviewPane } from "./FileViewer.tsx";
 import page from "../../index.html?raw";
@@ -13,9 +13,9 @@ vi.mock("../i18n/index.ts", async () => {
   return { useT: () => en, getT: () => en };
 });
 
-function inline(preview: FileView, src?: string) {
+function inline(preview: FileView, src?: string, framed = false) {
   return renderToStaticMarkup(createElement(PreviewPane, {
-    target: { threadId: "one", path: preview.path, line: 2 }, version: 1, preview, src, onClose: () => {},
+    target: { threadId: "one", path: preview.path, line: 2 }, version: 1, preview, src, framed, onClose: () => {},
   }));
 }
 
@@ -39,10 +39,21 @@ it("keeps the source gutter, selected line, editor and copy controls in Files", 
 });
 
 it("embeds only the PDF ticket route with a typed object, no frame and no referrer", () => {
-  const src = streamUrl("ws://localhost:1234/ws", "ticket", true);
+  const { src } = streamSource("ws://localhost:1234/ws", "a".repeat(64), true, true);
   const html = inline({ kind: "pdf", path: "doc.pdf", size: 100, ticket: "ticket", canOpen: true }, src);
   expect(html).toContain('type="application/pdf"');
-  expect(html).toContain('data="http://localhost:1234/file/pdf/ticket"');
+  expect(html).toContain('data="http://localhost:1234/file/pdf/' + "a".repeat(64) + '"');
   expect(html).not.toContain("<iframe");
   expect(page).toContain('<meta name="referrer" content="no-referrer"');
+});
+
+it.each(["image", "audio", "video", "pdf"] as const)("keeps remote %s inside a daemon preview frame", (kind) => {
+  const ticket = "a".repeat(64);
+  const { src, framed } = streamSource("wss://remote.example:8888/team/ws", ticket, kind === "pdf", true);
+  const html = inline({ kind, path: "document", size: 100, ticket, canOpen: false }, src, framed);
+  expect(html).toContain('<iframe');
+  expect(html).toContain('src="https://remote.example:8888/team/file/frame/' + ticket + '"');
+  expect(html).toContain('referrerPolicy="no-referrer"');
+  expect(html).not.toMatch(/<(?:img|video|audio|object)\b/);
+  if (kind !== "pdf") expect(html).toContain('sandbox="allow-same-origin"');
 });

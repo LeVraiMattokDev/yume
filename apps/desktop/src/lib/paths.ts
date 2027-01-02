@@ -59,10 +59,16 @@ export function fileIn(href: string, cwd: string): { path: string; line?: number
   return path ? { path, line: file?.line } : null;
 }
 
-export function streamUrl(daemon: string, ticket: string, pdf = false) {
-  const url = new URL((pdf ? "file/pdf/" : "file/") + encodeURIComponent(ticket), daemon);
+/** HTTPS previews stay on the selected daemon, without wildcard media permissions.
+ * Web pages also delegate PDF objects to that isolated document. */
+export function streamSource(daemon: string, ticket: string, pdf: boolean, tauri: boolean) {
+  if (!/^[a-f0-9]{64}$/.test(ticket)) throw new Error("Invalid file ticket");
+  const base = new URL(daemon);
+  const framed = base.protocol === "wss:" || base.protocol === "https:" || (pdf && !tauri);
+  const route = framed ? "file/frame/" : pdf ? "file/pdf/" : "file/";
+  const url = new URL(route + ticket, base);
   url.protocol = url.protocol === "wss:" || url.protocol === "https:" ? "https:" : "http:";
-  return url.href;
+  return { src: url.href, framed };
 }
 
 export function formatBytes(n: number): string {

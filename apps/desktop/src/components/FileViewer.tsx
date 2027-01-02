@@ -4,9 +4,10 @@ import { cx } from "@yume/ui";
 import type { FileView, StreamKind } from "@yume/protocol";
 import { useT } from "../i18n/index.ts";
 import { copyText } from "../lib/clipboard.ts";
+import { isTauri } from "../lib/connection.ts";
 import { followSelection } from "../lib/follow-selection.ts";
 import { basename } from "../lib/format.ts";
-import { formatBytes, streamUrl } from "../lib/paths.ts";
+import { formatBytes, streamSource } from "../lib/paths.ts";
 import { reviewStep, sourceLines, type ReviewCursor } from "../lib/review.ts";
 import { useHighlighter } from "../lib/use-highlighter.ts";
 import { attempt, call, useApp, useHere, type ShownImage } from "../state/store.ts";
@@ -66,7 +67,7 @@ function LocalPreview({ file, ...options }: Options & { file: LocalFile }) {
   const closing = useContext(PanelClosing);
   const connection = useApp((s) => s.connection);
   const daemon = useApp((s) => s.target?.url);
-  const [src, setSrc] = useState<string>();
+  const [stream, setStream] = useState<ReturnType<typeof streamSource>>();
   // Background tree refreshes must not restart playback.
   const playing = useRef<typeof connection | null>(null);
   useEffect(() => {
@@ -77,7 +78,7 @@ function LocalPreview({ file, ...options }: Options & { file: LocalFile }) {
         if (cancelled) return;
         playing.current = "ticket" in p ? connection : null;
         // Keep the ticket bound to the issuing daemon even during a connection switch.
-        setSrc(daemon && "ticket" in p ? streamUrl(daemon, p.ticket, p.kind === "pdf") : undefined);
+        setStream(daemon && "ticket" in p ? streamSource(daemon, p.ticket, p.kind === "pdf", isTauri()) : undefined);
         setPreview(p);
       })
       .catch((err: unknown) => !cancelled && setPreview({ error: err instanceof Error ? err.message : String(err) }));
@@ -86,14 +87,15 @@ function LocalPreview({ file, ...options }: Options & { file: LocalFile }) {
     };
   }, [threadId, path, version, connection, daemon, closing]);
 
-  return <PreviewPane target={file} preview={preview} src={src} {...options} />;
+  return <PreviewPane target={file} preview={preview} {...stream} {...options} />;
 }
 
 /** Explorer keeps the selection and split when its expanded preview closes. */
-export function PreviewPane({ target, preview, src, version, active = true, onShowChange, onClose }: Options & {
+export function PreviewPane({ target, preview, src, framed, version, active = true, onShowChange, onClose }: Options & {
   target: LocalFile;
   preview: Preview;
   src?: string;
+  framed?: boolean;
 }) {
   const { threadId, path, line } = target;
   const place = useMemo(() => ({ path, line }), [path, line]);
@@ -118,7 +120,7 @@ export function PreviewPane({ target, preview, src, version, active = true, onSh
         <strong className="max-w-full truncate">{name}</strong>
         <span className="text-xs">{t.files.binary}</span>
       </div>
-    ) : src && active && <Media key={src} kind={preview.kind} src={src} name={name} />;
+    ) : src && active && <Media key={src} framed={framed} kind={preview.kind} src={src} name={name} />;
   const actions = here && file && (
     <div className="flex flex-wrap justify-end gap-2">
       <SoftButton onClick={() => system("reveal")}><IconFolder width={16} height={16} />{t.files.showFolder}</SoftButton>
@@ -207,11 +209,17 @@ export function PreviewPane({ target, preview, src, version, active = true, onSh
   );
 }
 
-function Media({ kind, src, name }: { kind: StreamKind; src: string; name: string }) {
+function Media({ kind, src, name, framed }: { kind: StreamKind; src: string; name: string; framed?: boolean }) {
   const t = useT();
   const [failed, setFailed] = useState(false);
   const fail = () => setFailed(true);
   if (failed) return <Notice>{t.files.previewFailed}</Notice>;
+  // The daemon serves only fixed markup here. Chromium disables native PDFs in sandboxed frames.
+  if (framed) return (
+    <iframe title={name} src={src} referrerPolicy="no-referrer" onError={fail}
+      sandbox={kind === "pdf" ? undefined : "allow-same-origin"} allowFullScreen={kind === "video"}
+      className={cx("w-full rounded-control", kind === "audio" ? "h-24" : "h-[62vh]")} />
+  );
   switch (kind) {
     case "image":
       return <img className="mx-auto block max-w-full rounded-control" src={src} alt={name} onError={fail} />;

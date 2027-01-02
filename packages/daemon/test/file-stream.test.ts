@@ -164,3 +164,31 @@ it("sandboxes direct SVG navigation and restricts the PDF route to PDF grants", 
   expect(embedded.headers.get("referrer-policy")).toBe("no-referrer");
   expect(await embedded.text()).toBe("%PDF");
 });
+
+it("serves only script-free, same-origin media frames for live tickets", async () => {
+  for (const [file, tag, directive] of [
+    ["my clip.MP4", "video", "media-src"],
+    ["sound.mp3", "audio", "media-src"],
+    ["photo.png", "img", "img-src"],
+    ["paper.pdf", "object", "object-src"],
+  ] as const) {
+    if (tag !== "video") writeFileSync(join(cwd, file), "0123456789");
+    const client = {};
+    const result = await streams.view(client, "one", file);
+    if (!("ticket" in result)) throw new Error("Missing ticket");
+    const url = origin + "frame/" + result.ticket;
+    const response = await fetch(url);
+    expect(response.headers.get("content-security-policy")).toContain("default-src 'none'; " + directive + " 'self'");
+    expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+    const html = await response.text();
+    expect(html).toContain("<" + tag + " ");
+    expect(html).not.toMatch(/<script|https?:/);
+    expect(html).not.toContain(file);
+    const relative = /(?:src|data)="([^"]+)"/.exec(html)![1]!;
+    const range = await fetch(new URL(relative, url), { headers: { Range: "bytes=3-5" } });
+    expect(range.status).toBe(206);
+    expect(await range.text()).toBe("345");
+    streams.revoke(client);
+    expect((await fetch(url)).status).toBe(401);
+  }
+});

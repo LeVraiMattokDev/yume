@@ -11,7 +11,7 @@ import { fileIn, fileLink } from "../lib/paths.ts";
 import { isPhone } from "../lib/phone.ts";
 import { soFar } from "../lib/streaming.ts";
 import { useHighlighter } from "../lib/use-highlighter.ts";
-import { call, getState, set, showFile, useApp } from "../state/store.ts";
+import { call, getState, selectThread, set, showFile, useApp } from "../state/store.ts";
 import { ChatUi } from "./ChatUi.tsx";
 import { menuPoint, openContextMenu } from "./ContextMenu.tsx";
 import { CopyButton } from "./CopyButton.tsx";
@@ -91,6 +91,20 @@ export function sourceLink(href: string, cwd?: string) {
   return local && !fileType(local.path) ? local : null;
 }
 
+/** A comparison has no Files panel. Select the contender that owns the link first.
+ * selectThread updates the active thread synchronously before loading messages. */
+export function openSourceLink(threadId: string, href: string) {
+  const state = getState();
+  const comparison = state.comparisons.find((c) => c.id === state.activeComparisonId);
+  if (isPhone() || (state.activeThreadId !== threadId && !comparison?.threadIds.includes(threadId))) return false;
+  const thread = state.threads.find((t) => t.id === threadId && !t.bakuId);
+  const local = sourceLink(href, thread?.cwd);
+  if (!local) return false;
+  if (state.activeThreadId !== threadId) void selectThread(threadId);
+  showFile(threadId, local.path, local.line);
+  return true;
+}
+
 /** Keep local paths out of browser navigation. Remote links only leave the app on click. */
 function Link({ href = "", children }: { href?: string; children?: ReactNode }) {
   const t = useT();
@@ -101,12 +115,7 @@ function Link({ href = "", children }: { href?: string; children?: ReactNode }) 
   const follow = (e: MouseEvent) => {
     e.preventDefault();
     if (file && threadId) {
-      // Project source links belong in Files, with search, review and editor actions.
-      const state = getState();
-      const cwd = state.activeThreadId === threadId && !isPhone() && state.threads.find((thread) => thread.id === threadId && !thread.bakuId)?.cwd;
-      const local = sourceLink(href, cwd || undefined);
-      if (local) showFile(threadId, local.path, local.line);
-      else set({ viewer: { threadId, ...file } });
+      if (!openSourceLink(threadId, href)) set({ viewer: { threadId, ...file } });
     } else if (web) void openExternal(href).catch(() => {});
   };
   const place = file?.path ?? href;

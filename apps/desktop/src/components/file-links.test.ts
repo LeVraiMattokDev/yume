@@ -2,11 +2,21 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import { fileType } from "@yume/protocol";
-import { fileLink, streamUrl } from "../lib/paths.ts";
+import { fileLink, streamSource } from "../lib/paths.ts";
 import config from "../../src-tauri/tauri.conf.json?raw";
-import { ReplyText, sourceLink } from "./Markdown.tsx";
+import { ReplyText, sourceLink, openSourceLink } from "./Markdown.tsx";
 
-vi.mock("../state/store.ts", () => ({ useApp: () => undefined }));
+const actions = vi.hoisted(() => ({ selectThread: vi.fn(), showFile: vi.fn() }));
+vi.mock("../state/store.ts", () => ({
+  ...actions,
+  useApp: () => undefined,
+  getState: () => ({
+    activeThreadId: null,
+    activeComparisonId: "comparison",
+    comparisons: [{ id: "comparison", threadIds: ["one", "two"] }],
+    threads: [{ id: "one", cwd: "/work/one" }, { id: "two", cwd: "/work/two" }, { id: "other", cwd: "/other" }],
+  }),
+}));
 vi.mock("../i18n/index.ts", () => ({ useT: () => ({}) }));
 
 const render = (text: string) => renderToStaticMarkup(createElement(ReplyText, { text, threadId: "one", messageId: "msg", part: 0 }));
@@ -40,8 +50,11 @@ it("classifies viewer formats and derives media URLs from the selected connectio
     image: "png jpg jpeg webp gif svg avif bmp", pdf: "pdf", binary: "zip tar gz tgz 7z rar dmg bin",
   })) for (const ext of extensions.split(" ")) expect(fileType("a." + ext)?.kind).toBe(kind);
   expect(fileType("code.ts")).toBeNull();
-  expect(streamUrl("ws://localhost:1234/ws", "ticket")).toBe("http://localhost:1234/file/ticket");
-  expect(streamUrl("wss://host/prefix/ws?secret=value", "ticket")).toBe("https://host/prefix/file/ticket");
+  const ticket = "f".repeat(64);
+  expect(streamSource("ws://localhost:1234/ws", ticket, false, true)).toEqual({ src: "http://localhost:1234/file/" + ticket, framed: false });
+  expect(streamSource("wss://host/prefix/ws?secret=value", ticket, false, true)).toEqual({ src: "https://host/prefix/file/frame/" + ticket, framed: true });
+  expect(() => streamSource("wss://host/ws", "../outside", true, true)).toThrow();
+  expect(streamSource("ws://localhost:1234/ws", ticket, true, false).framed).toBe(true);
 });
 
 it("renders links in user messages without enabling reply-only interfaces", async () => {
@@ -57,6 +70,7 @@ it("does not fetch even an unlabeled remote Markdown image and restricts the web
   expect(html).toContain('href="https://example.org/pixel?data=secret"');
   const policy: string = JSON.parse(config).app.security.csp;
   const directives = policy.split(";").map((part) => part.trim());
+  expect(directives).toContain("frame-src http: https:");
   const local = "http://127.0.0.1:*/file/ http://localhost:*/file/";
   expect(directives).toContain("img-src 'self' data: blob: " + local);
   expect(directives).toContain("media-src 'self' " + local);
@@ -70,4 +84,15 @@ it("routes source links to Files with the review line and keeps media and attach
     expect(sourceLink(path, "/work")).toBeNull();
   }
   expect(sourceLink("code.ts")).toBeNull();
+});
+
+it("selects the originating comparison contender before opening Files at the source line", () => {
+  expect(openSourceLink("other", "index.ts")).toBe(false);
+  expect(openSourceLink("two", "/work/one/index.ts")).toBe(false);
+  expect(openSourceLink("two", "video.mp4")).toBe(false);
+  expect(actions.selectThread).not.toHaveBeenCalled();
+  expect(openSourceLink("two", "file:///work/two/src/index.ts#L17")).toBe(true);
+  expect(actions.selectThread).toHaveBeenCalledWith("two");
+  expect(actions.showFile).toHaveBeenCalledWith("two", "src/index.ts", 17);
+  expect(actions.selectThread).toHaveBeenCalledBefore(actions.showFile);
 });

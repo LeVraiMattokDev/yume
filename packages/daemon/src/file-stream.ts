@@ -14,6 +14,27 @@ interface Grant {
   expires: number;
 }
 
+/** A script-free document on the issuing daemon. Its only variable is a server-minted
+ * hex token. Relative URLs preserve any reverse proxy prefix and native Range requests. */
+function previewPage(ticket: string, mime: string, req: IncomingMessage, res: ServerResponse) {
+  const pdf = mime === "application/pdf";
+  const image = mime.startsWith("image/");
+  const tag = mime.startsWith("audio/") ? "audio" : "video";
+  const source = pdf ? "object-src" : image ? "img-src" : "media-src";
+  const element = pdf ? `<object type="application/pdf" data="../pdf/${ticket}"></object>`
+    : image ? `<img src="../${ticket}" alt="">`
+    : `<${tag} controls playsinline src="../${ticket}"></${tag}>`;
+  res.writeHead(200, {
+    "Content-Type": "text/html; charset=utf-8",
+    "Content-Security-Policy": `default-src 'none'; ${source} 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'`,
+  });
+  res.end(req.method === "HEAD" ? undefined : `<!doctype html>
+<style>
+html,body{height:100%;margin:0}body{display:grid;place-items:center}
+img,video,object{width:100%;height:100%;object-fit:contain;min-height:0;min-width:0}audio{width:100%}
+</style>${element}`);
+}
+
 const lifetime = 60 * 60 * 1000;
 
 /** A media element cannot send an Authorization header. Only an authenticated RPC can mint
@@ -51,11 +72,14 @@ export class FileStreams {
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Referrer-Policy", "no-referrer");
     res.setHeader("Content-Security-Policy", "default-src 'none'; object-src 'self'; style-src 'unsafe-inline'; base-uri 'none'");
+    const frame = resource.startsWith("frame/");
     const pdf = resource.startsWith("pdf/");
-    const ticket = pdf ? resource.slice(4) : resource;
+    const ticket = frame ? resource.slice(6) : pdf ? resource.slice(4) : resource;
     const grant = this.grants.get(ticket);
-    if (!grant || this.revoked.has(grant.session) || pdf !== (grant.mime === "application/pdf") || grant.expires <= Date.now()) return res.writeHead(401).end();
+    if (!grant || this.revoked.has(grant.session) || grant.expires <= Date.now()) return res.writeHead(401).end();
     if (req.method !== "GET" && req.method !== "HEAD") return res.writeHead(405, { Allow: "GET, HEAD" }).end();
+    if (frame) return previewPage(ticket, grant.mime, req, res);
+    if (pdf !== (grant.mime === "application/pdf")) return res.writeHead(401).end();
     try {
       await withView(this.roots(grant.threadId), grant.path, async (at, handle, size) => {
         if (this.revoked.has(grant.session) || this.grants.get(ticket) !== grant || grant.expires <= Date.now()) {
