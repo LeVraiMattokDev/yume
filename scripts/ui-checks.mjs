@@ -3,7 +3,7 @@
  * UI checks in a real browser, on the demo that `scripts/with-demo.mjs` starts. Exits 1 on any failure.
  *   pnpm check:ui
  * Env: YUME_UI_URL (default http://localhost:1420), CHROMIUM_PATH (default /usr/bin/chromium),
- * YUME_CHECK_LOCALES (default en,fr,de,es).
+ * YUME_CHECK_LOCALES (default en,fr,de,es), YUME_CHECK_CAPTURES (folder for screenshots and errors when a check throws).
  *
  * 1. Composer toolbar: one line from 256 px (the smallest window, tools open) to 800 px, at rest and during a turn with a message
  *    typed (Queue, Steer and Stop shown), in every language, with the longest agent names and mode
@@ -38,6 +38,8 @@
  * 16. Complete quoted file mentions without accepting stale results or submitting while waiting.
  * 17. Overview of a branch in each language at 320 px: everything fits, folds, and drafts without sending.
  */
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { chromium } from "playwright-core";
 import { gitConfirmationChecks } from "./ui-git.mjs";
 import { mentionChecks } from "./ui-mentions.mjs";
@@ -64,6 +66,24 @@ const check = (ok, what) => (ok ? passed++ : failures.push(what));
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH ?? "/usr/bin/chromium", args: ["--no-sandbox"] });
 
+const consoleErrors = [];
+let captured = false;
+/** Keeps what is on screen when a check throws. Call it before a cleanup that changes the page. */
+async function capture() {
+  const dir = process.env.YUME_CHECK_CAPTURES;
+  if (!dir || captured) return;
+  captured = true;
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "errors.txt"), [...failures, ...consoleErrors].join("\n"));
+  const pages = browser.contexts().flatMap((context) => context.pages());
+  await Promise.allSettled(pages.map((page, i) => page.screenshot({ path: join(dir, `page-${i + 1}.png`), timeout: 10_000 })));
+}
+process.once("uncaughtException", async (error) => {
+  await capture();
+  console.error(error);
+  process.exit(1);
+});
+
 async function open(locale, frozenAt, options = {}) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "en-US", ...options });
   await context.addInitScript((l) => {
@@ -75,6 +95,7 @@ async function open(locale, frozenAt, options = {}) {
   }, locale);
   const page = await context.newPage();
   page.on("pageerror", (e) => failures.push(`${locale}: page error ${e.message}`));
+  page.on("console", (m) => m.type() === "error" && consoleErrors.push(`${locale}: ${m.text()}`));
   if (frozenAt) {
     await context.addInitScript(() => localStorage.setItem("yume.showMoonPhase", "true"));
     await page.clock.install({ time: new Date(frozenAt.getTime() - 60_000) });
@@ -2066,7 +2087,7 @@ for (const locale of locales) {
   await context.close();
   await renderingChecks(locales[0]);
   const interrupted = await open(locales[0]);
-  await interruptionChecks(interrupted.page, { check, open, locale: locales[0], url, runningThread: RUNNING_THREAD });
+  await interruptionChecks(interrupted.page, { check, open, capture, locale: locales[0], url, runningThread: RUNNING_THREAD });
   await interrupted.context.close();
 }
 
