@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { Baku, Comparison, DaemonEvent, DaemonInfo, GitStatus, Message, PendingApproval, Thread } from "@yume/protocol";
+import { groupParts } from "../lib/work.ts";
 import { computerIdFor, draftStorageKey } from "./draft-storage.ts";
 
 type Answer = (params: Record<string, unknown>) => unknown;
@@ -1208,6 +1209,39 @@ describe("Threads that finish out of sight", () => {
 });
 
 describe("Opening a running thread", () => {
+  it("waits for the missing parts on reconnect before applying more of the reply", async () => {
+    const threadId = "thr_1";
+    const messageId = "msg_1";
+    const reply = { id: messageId, threadId, turnId: "trn_1", role: "assistant", state: "streaming", parts: [], createdAt: 0, updatedAt: 0 } satisfies Message;
+    daemon.answers["threads.list"] = () => [{ id: threadId, projectId: "prj_1", status: "running" }];
+    daemon.answers["threads.messages"] = () => [reply];
+    const { store, connect } = await startFresh();
+    await connect();
+    const parts = () => store.getState().messages[threadId]![0]!.parts;
+    await vi.waitFor(() => expect(parts()).toEqual([]));
+
+    daemon.lose!(500);
+    let resume!: (messages: Message[]) => void;
+    daemon.answers["threads.messages"] = () => new Promise<Message[]>((resolve) => (resume = resolve));
+    daemon.open!();
+    await vi.waitFor(() => expect(resume).toBeDefined());
+
+    // Part zero arrived while offline. Both of these updates precede the history response.
+    const step = { kind: "reasoning", text: "Checking" } as const;
+    daemon.emit!({ type: "message.part", threadId, messageId, partIndex: 1, part: step });
+    const delta = (text: string) => daemon.emit!({ type: "message.delta", threadId, messageId, partIndex: 2, kind: "text", text });
+    delta("All");
+    expect(() => groupParts(parts(), true)).not.toThrow();
+    expect(parts()).toEqual([]);
+
+    const history: Message["parts"] = [{ kind: "text", text: "Starting" }, step, { kind: "text", text: "All" }];
+    resume([{ ...reply, parts: history }]);
+    await vi.waitFor(() => expect(parts()).toEqual(history));
+    delta(" done");
+    daemon.emit!({ type: "message.completed", threadId, messageId, state: "complete" });
+    expect(parts()).toEqual([history[0], step, { kind: "text", text: "All done" }]);
+  });
+
   it("keeps what is streamed between two answers of the daemon", async () => {
     const thread = { id: "thr_1", projectId: "prj_1", title: "Long reply", status: "running", archivedAt: null, updatedAt: 1 } as Thread;
     const reply = { id: "msg_1", threadId: "thr_1", turnId: "trn_1", role: "assistant", state: "streaming", parts: [{ kind: "text", text: "Once" }], createdAt: 0, updatedAt: 0 };
