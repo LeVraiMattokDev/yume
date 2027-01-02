@@ -723,63 +723,88 @@ body:has([data-panel-approvals]) .yume-backdrop:has(> .yume-panel) {
   scrollbar-color: rgb(255 255 255 / 0.2) transparent;
 }
 
-/* Paint adjacent surfaces at the same opacity over the single window sky. */
+/* The same window painting shows through both surfaces. Leave the gutter
+   above the rounded sheet clear. Tint for the darkest part of each sky. */
 [data-chat-background="sky"] {
-  --sky-veil: rgb(7 13 28 / 76%);
-  --sky-top: 0.75rem;
+  --sky-veil: rgb(255 255 255 / 48%);
+  --sky-text: var(--color-ink);
+  --sky-secondary: color-mix(in srgb, var(--sky-text) 94%, transparent);
+  --sky-hover: rgb(255 255 255 / 24%);
+  --sky-selected: rgb(255 255 255 / 48%);
+  --sky-search: rgb(255 255 255 / 32%);
+  --sky-search-hover: rgb(255 255 255 / 42%);
+}
+
+:root:is([data-theme="sunrise"], [data-theme="mist"]) [data-chat-background="sky"] {
+  --sky-veil: rgb(255 255 255 / 44%);
+}
+
+:root[data-theme="sunset"] [data-chat-background="sky"] {
+  --sky-veil: rgb(255 255 255 / 52%);
 }
 
 :root[data-theme="dusk"] [data-chat-background="sky"] {
-  --sky-veil: rgb(7 13 28 / 69%);
+  --sky-veil: rgb(7 13 28 / 63%);
+  --sky-text: white;
+  --sky-hover: rgb(255 255 255 / 8%);
+  --sky-selected: rgb(255 255 255 / 16%);
+  --sky-search: rgb(255 255 255 / 10%);
+  --sky-search-hover: rgb(255 255 255 / 14%);
 }
 
-/* Fill only the top padding of main, flush with the header below. The negative
-   margin keeps the sheet's height and position unchanged. */
-[data-chat-background="sky"] > div > main {
-  --sky-top: max(0.375rem, var(--safe-top));
+/* Only recolor labels directly over the sky. Buttons with their own solid
+   action colors and the paper cards keep their normal foregrounds. */
+[data-chat-background="sky"] :is(.thread-rail, [data-compact-sidebar]),
+[data-chat-background="sky"] .thread-rail .text-white:not(.bg-ember, .bg-sky),
+[data-chat-background="sky"] .thread-rail footer button:has(.compact-link) {
+  color: var(--sky-text);
 }
 
-[data-chat-background="sky"] main:has(> .chat-sheet, > .comparison-sheet, > div > .chat-sheet)::before {
-  content: "";
-  display: block;
-  flex-shrink: 0;
-  height: var(--sky-top);
-  margin-top: calc(-1 * var(--sky-top));
-  background-color: var(--sky-veil);
+[data-chat-background="sky"] :is(.thread-rail, .comparison-sheet > header) [class*="text-white/"],
+[data-chat-background="sky"] [data-toggle-sidebar] {
+  color: var(--sky-secondary);
 }
 
-[data-chat-background="sky"] .comparison-sheet > header {
-  background-color: var(--sky-veil);
+[data-chat-background="sky"] .sidebar-search,
+[data-chat-background="sky"] .conversation-sheet > header .branch-chip {
+  background-color: var(--sky-search);
 }
 
-/* Keep secondary labels legible over the white selection and hover fills. */
-[data-chat-background="sky"] .thread-rail :is([class~="text-white/70"], [class~="text-white/75"]) {
-  color: rgb(255 255 255 / 85%);
+[data-chat-background="sky"] .sidebar-search:hover,
+[data-chat-background="sky"] .conversation-sheet > header button.branch-chip:hover {
+  background-color: var(--sky-search-hover);
+}
+
+[data-chat-background="sky"] .sidebar-row:hover {
+  background-color: var(--sky-hover);
+}
+
+[data-chat-background="sky"] .sidebar-row:has(> [aria-current="page"]) {
+  background-color: var(--sky-selected);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sky-text) 20%, transparent);
 }
 
 /* Avoid stacking two white fills on the fold and archive undo buttons. */
 [data-chat-background="sky"] .thread-rail [data-fold]:is([aria-expanded="false"], :hover),
 [data-chat-background="sky"] .thread-rail .yume-drawer button.yume-tool-in {
-  background-color: rgb(7 13 28 / 35%);
+  background-color: var(--sky-veil);
 }
 
-[data-chat-background="sky"] :is(.chat-sheet > header, .baku-header) {
-  color: white;
-  --color-cloud-warm: var(--sky-veil);
-  --color-ink: white;
-  --color-ink-soft: rgb(255 255 255 / 90%);
-  --color-ink-mute: rgb(255 255 255 / 85%);
-  --color-sky-ink: white;
+[data-chat-background="sky"] :is(.chat-sheet > header, .baku-header, .comparison-sheet > header) {
+  color: var(--sky-text);
+  --color-ink: var(--sky-text);
+  --color-ink-soft: var(--sky-secondary);
+  --color-ink-mute: var(--sky-secondary);
+  --color-sky-ink: var(--sky-text);
   --color-cloud-line: rgb(255 255 255 / 12%);
   --color-cloud-shade: rgb(255 255 255 / 18%);
   background-color: var(--sky-veil);
   border-color: transparent;
 }
 
-/* Keep stats readable on the darker comparison headers. */
 [data-chat-background="sky"] .chat-sheet[data-contender] > header {
-  --color-leaf-ink: color-mix(in srgb, var(--color-leaf) 30%, white);
-  --color-ember-ink: color-mix(in srgb, var(--color-ember) 30%, white);
+  --color-leaf-ink: color-mix(in srgb, var(--color-leaf) 10%, var(--sky-text));
+  --color-ember-ink: color-mix(in srgb, var(--color-ember) 10%, var(--sky-text));
 }
 
 /* Keep messages on theme paper. */
@@ -787,10 +812,8 @@ body:has([data-panel-approvals]) .yume-backdrop:has(> .yume-panel) {
   background-color: transparent;
 }
 
-/* Square top corners meet the strip without gaps. Keep comparison rings. */
+/* Keep comparison rings. */
 [data-chat-background="sky"] .chat-sheet:not([data-contender]) {
-  border-start-start-radius: 0;
-  border-start-end-radius: 0;
   box-shadow: none;
 }
 

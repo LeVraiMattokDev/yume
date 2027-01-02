@@ -2178,13 +2178,13 @@ async function commitChecks(page) {
     await page.getByRole("radio", { name: "Theme sky" }).click();
     const veil = await background(rail);
     check(veil.startsWith("rgba(") && veil !== "rgba(0, 0, 0, 0)" && await background(header) === veil, `${theme}: mismatched sky veils`);
-    check(await sheet.evaluate((el, tint) => {
+    check(await sheet.evaluate((el) => {
       const main = el.closest("main");
       const strip = getComputedStyle(main, "::before");
-      return strip.backgroundColor === tint && strip.height === getComputedStyle(main).paddingTop &&
+      return strip.content === "none" && parseFloat(getComputedStyle(el).borderTopLeftRadius) > 0 &&
         getComputedStyle(el).backgroundColor === "rgba(0, 0, 0, 0)" &&
         getComputedStyle(main.parentElement, "::before").maskImage === "none";
-    }, veil), `${theme}: the sky veil must stop at the sidebar and header edges`);
+    }), `${theme}: keep sky clear around the rounded sheet`);
     await page.getByRole("radio", { name: "Solid color" }).click();
     check(solid.startsWith("rgb(") && await background(rail) === solid && await background(header) === await background(sheet), `${theme}: solid surfaces were not restored`);
   }
