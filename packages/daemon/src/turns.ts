@@ -3,7 +3,7 @@ import { EventEmitter } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { referencesFile } from "./file-references.ts";
+import { collectFileReferences } from "./file-references.ts";
 import { storeToolImages } from "./tool-images.ts";
 import { readImages } from "./providers/images.ts";
 import { writeLine } from "./writing.ts";
@@ -333,14 +333,9 @@ export class TurnRunner {
   }
 
   hasFileReference(threadId: string, path: string): boolean {
-    const contains = (parts: Message["parts"]) => parts.some((part) => referencesFile(part, path));
-    // The live part is published before the debounced SQLite save.
-    const live = this.running.get(threadId)?.assembler?.message;
-    if (live && contains(live.parts)) return true;
-    for (const saved of this.store.fileMessages(threadId, path)) {
-      if (saved.id !== live?.id && contains(saved.parts)) return true;
-    }
-    return false;
+    const live = this.running.get(threadId)?.assembler;
+    const saved = this.store.fileReferences(threadId, live?.message.id);
+    return saved.paths.has(path) || (saved.hasLive && !!live?.hasFile(path));
   }
 
   /** The thread's latest assistant message, preferring the live streaming reply if any. */
@@ -1361,10 +1356,25 @@ export class MessageAssembler {
 
   constructor(
     message: Message,
-    private readonly publish: (e: DaemonEvent) => void,
+    private readonly emit: (e: DaemonEvent) => void,
     private readonly saveImages?: (sources: string[]) => import("@yume/protocol").ToolImage[],
   ) {
     this.message = { ...message, parts: [...message.parts] };
+  }
+
+  private files?: Set<string>;
+
+  hasFile(path: string) {
+    if (!this.files) {
+      this.files = new Set();
+      collectFileReferences(this.message, this.files);
+    }
+    return this.files.has(path);
+  }
+
+  private publish(event: DaemonEvent) {
+    this.files = undefined;
+    this.emit(event);
   }
 
   apply(e: ProviderEvent) {

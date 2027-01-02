@@ -134,7 +134,7 @@ export function fileHandlers(roots: (id: string) => FileRoots, streams: FileStre
       if (!isAbsolute(p.path)) return readPreview(base.cwd, p.path);
       const path = externalImagePath(p.path);
       if (!path) throw new RpcError("bad_request", "Path outside the project");
-      return withExternal(base, path, authorize(p.threadId, session), async (_, _handle, size, inline) => {
+      return withExternal(base.dataDir, path, authorize(p.threadId, session), async (_, _handle, size, inline) => {
         if (inline?.kind !== "image") throw new RpcError("bad_request", "Path outside the project");
         return { path, size, ...inline };
       });
@@ -168,7 +168,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
   };
   const fileRoots = (threadId: string) => {
     const thread = requireThread(threadId);
-    return { cwd: thread.cwd, attachments: join(config.dataDir, "attachments", thread.id) };
+    return { dataDir: config.dataDir, cwd: thread.cwd, attachments: join(config.dataDir, "attachments", thread.id) };
   };
   const streams = new FileStreams(fileRoots, config);
   const requireProject = (projectId: string) => {

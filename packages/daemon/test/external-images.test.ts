@@ -1,6 +1,6 @@
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join, sep } from "node:path";
+import { dirname, join, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterAll, expect, it, vi } from "vitest";
 import { openDb } from "../src/db/index.ts";
@@ -19,6 +19,8 @@ const launch = vi.hoisted(() => vi.fn((_command, _args, _options, done) => done(
 vi.mock("node:child_process", async (original) => ({ ...await original<typeof import("node:child_process")>(), execFile: launch }));
 
 const dir = realpathSync(mkdtempSync(join(tmpdir(), "external-images-")));
+const dataDir = join(dir, "custom-data");
+mkdirSync(dataDir);
 const cwd = join(dir, "project");
 mkdirSync(cwd);
 const { db, sqlite } = openDb(join(dir, "db.sqlite"));
@@ -27,8 +29,8 @@ const project = store.createProject({ name: "Project", path: cwd });
 const thread = () => store.createThread({ projectId: project.id, providerId: "cursor", model: null, mode: "approval-required", effort: null, cwd, worktree: null, parentThreadId: null }).id;
 const threadId = thread();
 const other = thread();
-const turns = new TurnRunner(store, new ProviderRegistry(), new EventBus(), { dataDir: dir });
-const roots = (id: string) => ({ cwd, attachments: join(dir, "attachments", id) });
+const turns = new TurnRunner(store, new ProviderRegistry(), new EventBus(), { dataDir });
+const roots = (id: string) => ({ cwd, dataDir, attachments: join(dataDir, "attachments", id) });
 const handlers = fileHandlers(roots, new FileStreams(roots, { allowedOrigins: [], publicUrl: null }), "local", (id, path) => turns.hasFileReference(id, path));
 const owner = { device: null };
 const png = Buffer.from("iVBORw0KGgo=", "base64");
@@ -40,7 +42,7 @@ afterAll(() => {
 
 function record(path: string) {
   const message = store.insertMessage({ threadId, turnId: null, role: "assistant", state: "complete", parts: [] });
-  const assembler = new MessageAssembler(message, () => {}, (sources) => storeToolImages(sources, cwd, dir, threadId));
+  const assembler = new MessageAssembler(message, () => {}, (sources) => storeToolImages(sources, cwd, dataDir, threadId));
   const parser = new CursorStreamParser();
   for (const subtype of ["started", "completed"]) {
     const tool_call = { readToolCall: { args: { path }, result: { success: {} } } };
@@ -56,15 +58,12 @@ it("authorizes the demo WebP when the live tool part is published, before SQLite
   const registry = new ProviderRegistry();
   registry.register(new MockProvider());
   const bus = new EventBus();
-  const runner = new TurnRunner(store, registry, bus, { dataDir: dir });
+  const runner = new TurnRunner(store, registry, bus, { dataDir });
   const id = store.createThread({ projectId: project.id, providerId: "mock", model: "cloud", mode: "full-access", effort: null, cwd, worktree: null, parentThreadId: null }).id;
   let live = false;
   bus.on("event", (event) => {
     if (event.type === "message.part" && event.part.kind === "tool" && event.part.status === "done") {
-      // The saved user prompt also names the file. Verify the live tool alone suffices.
-      const saved = vi.spyOn(store, "fileMessages");
-      live = runner.hasFileReference(id, path) && !saved.mock.calls.length;
-      saved.mockRestore();
+      live = runner.hasFileReference(id, path);
     }
   });
   runner.send(id, `Inspect the temporary screenshot at ${path}`);
@@ -80,7 +79,7 @@ for (const method of ["files.read", "files.view"] as const) {
     const path = join(dir, method + " crop.png");
     writeFileSync(path, png);
     store.insertMessage({ threadId, turnId: null, role: "assistant", state: "complete", parts: [
-      { kind: "tool", name: "read", toolId: "input", title: path, input: { path }, status: "done" },
+      { kind: "tool", name: "shell", toolId: "input", title: path, input: { command: path }, status: "done" },
     ] });
     await expect(read(path)).rejects.toThrow();
     const id = record(path);
@@ -155,7 +154,7 @@ it("refuses longer paths, URL components, foreign file URLs and RPC-only referen
   expect(launch).not.toHaveBeenCalled();
 });
 
-it("recognizes home paths in completed tool results and write targets", async () => {
+it("rejects free tool output and accepts structured read and write targets", async () => {
   vi.stubEnv("HOME", dir);
   vi.stubEnv("USERPROFILE", dir);
   try {
@@ -166,6 +165,10 @@ it("recognizes home paths in completed tool results and write targets", async ()
     store.insertMessage({ threadId, turnId: null, role: "assistant", state: "complete", parts: [
       { kind: "tool", name: "shell", toolId: "result", title: "Run", status: "done", output: "Saved ~/./report.txt" },
       { kind: "tool", name: "Write", category: "edit", toolId: "write", title: "Write", input: { file_path: audio }, status: "done" },
+    ] });
+    await expect(view("~/report.txt")).rejects.toThrow();
+    store.insertMessage({ threadId, turnId: null, role: "assistant", state: "complete", parts: [
+      { kind: "tool", name: "Read", toolId: "read", title: "Read", input: { path: "~/./report.txt" }, status: "done" },
     ] });
     expect(await view("~/report.txt")).toMatchObject({ path: text, kind: "text", content: "hello" });
     expect(await view(audio)).toMatchObject({ kind: "audio", ticket: expect.any(String) });
@@ -217,7 +220,7 @@ it("uses the local owner and document allowlist for system actions", async () =>
   expect(launch).toHaveBeenCalledTimes(2);
 });
 
-it("reads structured tool results without authorizing a path inside a web URL", async () => {
+it("rejects paths even in serialized tool results", async () => {
   const path = join(dir, "generated file.txt");
   const hidden = join(dir, "hidden.txt");
   writeFileSync(path, "generated");
@@ -226,7 +229,7 @@ it("reads structured tool results without authorizing a path inside a web URL", 
   store.insertMessage({ threadId, turnId: null, role: "assistant", state: "complete", parts: [
     { kind: "tool", name: "render", toolId: "render", title: "Render", status: "done", output },
   ] });
-  expect(await view(path)).toMatchObject({ kind: "text", content: "generated" });
+  await expect(view(path)).rejects.toThrow();
   await expect(view(hidden)).rejects.toThrow();
 });
 
@@ -246,4 +249,89 @@ it("opens an absolute Markdown link in the viewer until the message is removed",
   expect(await view(path)).toMatchObject({ kind: "video", canOpen: true });
   store.removeMessages(threadId, [id], []);
   await expect(view(path)).rejects.toThrow();
+});
+
+it("trusts user attachments but ignores user prose, web inputs, commands and written content", async () => {
+  const path = join(dir, "injected.txt");
+  writeFileSync(path, "private");
+  store.insertMessage({ threadId, turnId: null, role: "user", state: "complete", parts: [{ kind: "text", text: path }] });
+  store.insertMessage({ threadId, turnId: null, role: "assistant", state: "complete", parts: [
+    { kind: "tool", name: "WebFetch", category: "web", title: path, toolId: "web", status: "done", input: { path, url: path }, output: path },
+    { kind: "tool", name: "shell", title: path, toolId: "run", status: "done", input: { command: path, path } },
+    { kind: "tool", name: "Write", title: path, toolId: "write", status: "done", input: { file_path: join(dir, "other.txt"), content: path } },
+  ] });
+  await expect(view(path)).rejects.toThrow();
+  store.insertMessage({ threadId, turnId: null, role: "user", state: "complete", parts: [
+    { kind: "attachment", path, name: "injected.txt", size: 7, mime: "text/plain" },
+  ] });
+  expect(await view(path)).toMatchObject({ kind: "text", content: "private" });
+});
+
+it("refuses sensitive paths even for an owner with exact references", async () => {
+  launch.mockClear();
+  for (const name of [
+    ".ssh/photo.png", ".gnupg/test.txt", ".aws/credentials", ".config/gh/hosts.yml", ".yume/token", "custom-data/tokens/token.txt",
+    ".env", ".env.production", "secret.PEM", "secret.key", "id_ed25519", ".local/share/keyrings/login.keyring",
+    ".password-store/login.txt", "vault.kdbx", "KeePass/passwords.txt", "backup.1pux", ".config/1Password/data.json", "bitwarden_export.csv",
+  ]) {
+    const path = join(dir, name);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, name.endsWith(".png") ? png : "sensitive");
+    message(path);
+    expect(turns.hasFileReference(threadId, path)).toBe(true);
+    await expect(view(path)).rejects.toThrow();
+    if (name.endsWith(".png")) await expect(handlers["files.read"]({ threadId, path }, owner)).rejects.toThrow();
+    for (const action of ["open", "reveal"] as const) {
+      await expect(handlers["files.system"]({ threadId, path, action }, owner)).rejects.toThrow();
+    }
+  }
+  expect(launch).not.toHaveBeenCalled();
+});
+
+it("caches exact paths per thread and invalidates on insert, edit, rewind and deletion", () => {
+  const id = thread();
+  const path = join(dir, "100%_real.txt");
+  const changed = join(dir, "100XYreal.txt");
+  const check = (file: string) => turns.hasFileReference(id, file);
+  const scans = vi.spyOn(store, "listMessages");
+  try {
+    expect(check(path)).toBe(false);
+    const saved = store.insertMessage({ threadId: id, turnId: null, role: "assistant", state: "complete", parts: [{ kind: "text", text: path }] });
+    expect(check(path)).toBe(true);
+    expect(check(changed)).toBe(false);
+    expect(check(path)).toBe(true);
+    expect(scans).toHaveBeenCalledTimes(2);
+    store.saveMessage({ ...saved, parts: [{ kind: "text", text: changed }] });
+    expect(check(path)).toBe(false);
+    expect(check(changed)).toBe(true);
+    expect(scans).toHaveBeenCalledTimes(3);
+    store.removeMessages(id, [saved.id], []);
+    expect(check(changed)).toBe(false);
+    store.insertMessage({ threadId: id, turnId: null, role: "assistant", state: "complete", parts: [{ kind: "text", text: path }] });
+    expect(check(path)).toBe(true);
+    store.deleteThread(id);
+    expect(check(path)).toBe(false);
+  } finally {
+    scans.mockRestore();
+  }
+});
+
+it("drops a live reference as soon as a delta extends the filename", () => {
+  const path = join(dir, "live.txt");
+  const saved = store.insertMessage({ threadId, turnId: null, role: "assistant", state: "complete", parts: [] });
+  const live = new MessageAssembler(saved, () => {});
+  live.apply({ type: "text.delta", text: path });
+  expect(live.hasFile(path)).toBe(true);
+  live.apply({ type: "text.delta", text: ".bak" });
+  expect(live.hasFile(path)).toBe(false);
+  expect(live.hasFile(path + ".bak")).toBe(true);
+});
+
+it("preserves a completed external ToolImage without relying on tool input or output", async () => {
+  const path = join(dir, "preview.png");
+  writeFileSync(path, png);
+  store.insertMessage({ threadId, turnId: null, role: "assistant", state: "complete", parts: [
+    { kind: "tool", name: "render", title: "Render", toolId: "image", status: "done", images: [{ kind: "external", path }] },
+  ] });
+  expect(await view(path)).toMatchObject({ kind: "image" });
 });

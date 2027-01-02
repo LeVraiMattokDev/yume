@@ -13,7 +13,7 @@ interface Grant {
   real: string;
   mime: string;
   expires: number;
-  authorize?: AuthorizeFile;
+  external?: { dataDir: string; authorize: AuthorizeFile };
 }
 
 type PreviewOrigins = Pick<DaemonConfig, "allowedOrigins" | "publicUrl">;
@@ -74,7 +74,8 @@ export class FileStreams {
   }
 
   view(session: object, threadId: string, path: string, authorize?: AuthorizeFile): Promise<FileView> {
-    return withView<FileView>(this.roots(threadId), path, authorize, async (at, handle, size, inline) => {
+    const roots = this.roots(threadId);
+    return withView<FileView>(roots, path, authorize, async (at, handle, size, inline) => {
       const type = fileType(at.real);
       const canOpen = canOpenDocument(at.real, Boolean((await handle.stat()).mode & 0o111));
       if (inline) return { path: at.path, size, canOpen, ...inline };
@@ -83,7 +84,8 @@ export class FileStreams {
       const ticket = randomBytes(32).toString("hex");
       for (const [key, grant] of this.grants) if (grant.expires <= Date.now()) this.grants.delete(key);
       if (this.grants.size >= 1024) this.grants.delete(this.grants.keys().next().value!);
-      const grant = { authorize: at.external ? authorize : undefined, session, threadId, path, real: at.real, mime: type.mime, expires: Date.now() + lifetime };
+      const external = at.external && authorize ? { dataDir: roots.dataDir, authorize } : undefined;
+      const grant = { external, session, threadId, path, real: at.real, mime: type.mime, expires: Date.now() + lifetime };
       // No async boundary between the final session check and publication.
       if (this.revoked.has(session)) throw new Error("Session closed");
       this.grants.set(ticket, grant);
@@ -139,10 +141,9 @@ export class FileStreams {
         if (!size || req.method === "HEAD") res.end();
         else await pipeline(handle.createReadStream({ start, end, autoClose: false }), res);
       };
-      const roots = this.roots(grant.threadId);
       // A seek must retain the original authorization policy even if the project root changes.
-      if (grant.authorize) await withExternal(roots, grant.real, grant.authorize, serve);
-      else await withView(roots, grant.path, undefined, serve);
+      if (grant.external) await withExternal(grant.external.dataDir, grant.real, grant.external.authorize, serve);
+      else await withView(this.roots(grant.threadId), grant.path, undefined, serve);
     } catch {
       if (!res.headersSent) res.writeHead(404).end();
       else res.destroy();

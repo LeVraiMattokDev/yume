@@ -2,7 +2,7 @@ import { isUtf8 } from "node:buffer";
 import { type BigIntStats, constants, type Dirent, existsSync } from "node:fs";
 import { type FileHandle, lstat, open, opendir, readlink, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { isAbsolute, relative, resolve, sep } from "node:path";
 import { fileType, type FileEntry, type FileListing, type FilePreview } from "@yume/protocol";
 import { RpcError } from "./errors.ts";
 
@@ -247,14 +247,27 @@ export type AuthorizeFile = (path: string) => boolean;
 type Inline = { kind: "image"; dataUrl: string } | { kind: "text"; content: string; truncated: false };
 export type ViewReader<T> = (at: { path: string; real: string; external?: boolean }, handle: FileHandle, size: number, inline?: Inline) => Promise<T>;
 
+/** Match canonical components, including password stores outside their default locations. */
+async function protectedFile(path: string, dataDir: string) {
+  const parts = path.toLowerCase().split(sep);
+  const name = parts.at(-1)!;
+  if (/^(?:\.env|id_)|\.(?:pem|key|kdb|kdbx|keyx|keyring|keychain(?:-db)?|1pux|1pif|agilekeychain|opvault|bwdb)$/.test(name)) return true;
+  if (parts.some((part) => [".ssh", ".gnupg", ".aws", ".yume", ".password-store", "keyrings", "keychains"].includes(part)
+    || /(?:keepass|1password|bitwarden|\.opvault$|\.agilekeychain$)/.test(part))) return true;
+  if (parts.some((part, i) => part === ".config" && parts[i + 1] === "gh")) return true;
+  const data = await realpath(dataDir).catch(() => null);
+  return !data || inside(data, path);
+}
+
 /** Authorize before probing the file. Check the same handle used for inline bytes or a range. */
-export function withExternal<T>(roots: FileRoots, path: string, authorize: AuthorizeFile, use: ViewReader<T>) {
+export function withExternal<T>(dataDir: string, path: string, authorize: AuthorizeFile, use: ViewReader<T>) {
   return retry(async () => {
-    if (!authorize(path) || inside(dirname(roots.attachments), path)) throw outside();
+    if (!authorize(path)) throw outside();
     const type = fileType(path);
     if (type?.kind === "binary") throw outside();
     const entry = await lstat(path).catch(() => null);
-    if (!entry?.isFile() || (await realpath(path).catch(() => null)) !== path) throw outside();
+    const real = await realpath(path).catch(() => null);
+    if (!entry?.isFile() || real !== path || await protectedFile(real, dataDir)) throw outside();
     return withFile(path, path, async (handle, size) => {
       const at = { path, real: path, external: true };
       if (!type) {
@@ -283,6 +296,7 @@ export async function textPreview(handle: FileHandle, path: string, size: number
 }
 
 export interface FileRoots {
+  dataDir: string;
   cwd: string;
   attachments: string;
 }
@@ -327,7 +341,7 @@ export function withView<T>(roots: FileRoots, path: string, authorize: Authorize
       if (!(err instanceof OutsideView) || !authorize) throw err;
       const normalized = externalPath(err.path);
       if (!normalized) throw outside();
-      return withExternal(roots, normalized, authorize, use);
+      return withExternal(roots.dataDir, normalized, authorize, use);
     }
     if (!(await stat(at.real).catch(changed)).isFile()) throw notRegular();
     return withFile(at.base, at.real, (handle, size) => use(at, handle, size));

@@ -1,9 +1,10 @@
-import { basename, resolve } from "node:path";
+import { resolve } from "node:path";
 import { and, asc, desc, eq, gte, inArray, isNull, notInArray, sql } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import type { ExecutionMode, LocalUsage, McpServerConfig, McpTransportConfig, Message, MessagePart, Project, Thread, ThreadWorktree, TurnUsage } from "@yume/protocol";
 import type { Db } from "./db/index.ts";
 import { events, mcpServers, messages, projects, queuedMessages, sendReceipts, settings, threads, usageLog } from "./db/schema.ts";
+import { collectFileReferences } from "./file-references.ts";
 import { shareCost } from "./pricing.ts";
 import type { StoredAttachment } from "./providers/types.ts";
 
@@ -84,6 +85,7 @@ export class Store {
   /** Database rows only (threads and messages cascade): never the folder on disk. */
   deleteProject(id: string) {
     this.db.delete(projects).where(eq(projects.id, id)).run();
+    this.fileCache.clear();
   }
 
   /* Threads */
@@ -159,6 +161,7 @@ export class Store {
       for (const message of list) tx.insert(messages).values(message).run();
       for (const event of log) tx.insert(events).values({ ...event, threadId: thread.id, createdAt: thread.createdAt }).run();
     });
+    this.fileCache.delete(thread.id);
   }
 
   updateThread(id: string, patch: Partial<Omit<Thread, "id" | "projectId" | "createdAt">>): Thread {
@@ -174,6 +177,7 @@ export class Store {
 
   deleteThread(id: string) {
     this.db.delete(threads).where(eq(threads.id, id)).run();
+    this.fileCache.delete(id);
   }
 
   /* Messages */
@@ -183,12 +187,22 @@ export class Store {
     return this.db.select().from(messages).where(eq(messages.threadId, threadId)).orderBy(asc(messages.createdAt), sql`rowid`).all();
   }
 
-  /** A basename or encoded link only narrows candidates. Check whole references in decoded parts. */
-  fileMessages(threadId: string, path: string) {
-    const name = JSON.stringify(basename(path)).slice(1, -1);
-    return this.db.select({ id: messages.id, parts: messages.parts }).from(messages)
-      .where(and(eq(messages.threadId, threadId), sql`(instr(${messages.parts}, ${name}) > 0 or instr(${messages.parts}, '%') > 0)`))
-      .all();
+  // The live reply replaces its saved snapshot. Keep it separate so deltas never rescan history.
+  private readonly fileCache = new Map<string, { liveId?: string; hasLive: boolean; paths: ReadonlySet<string> }>();
+
+  fileReferences(threadId: string, liveId?: string) {
+    let cached = this.fileCache.get(threadId);
+    if (!cached || cached.liveId !== liveId) {
+      const paths = new Set<string>();
+      let hasLive = false;
+      for (const message of this.listMessages(threadId)) {
+        if (message.id === liveId) hasLive = true;
+        else collectFileReferences(message, paths);
+      }
+      cached = { liveId, hasLive, paths };
+      this.fileCache.set(threadId, cached);
+    }
+    return cached;
   }
 
   getMessage(threadId: string, messageId: string): Message | undefined {
@@ -262,6 +276,7 @@ export class Store {
     const now = Date.now();
     const message: Message = { id: newId("msg"), ...input, createdAt: now, updatedAt: now };
     this.db.insert(messages).values(message).run();
+    this.fileCache.delete(message.threadId);
     return message;
   }
 
@@ -271,14 +286,16 @@ export class Store {
       if (messageIds.length) tx.delete(messages).where(and(eq(messages.threadId, threadId), inArray(messages.id, messageIds))).run();
       if (turnIds.length) tx.delete(events).where(and(eq(events.threadId, threadId), inArray(events.turnId, turnIds))).run();
     });
+    this.fileCache.delete(threadId);
   }
 
   saveMessage(message: Pick<Message, "id" | "parts" | "state">) {
-    this.db
+    const updated = this.db
       .update(messages)
       .set({ parts: message.parts, state: message.state, updatedAt: Date.now() })
       .where(eq(messages.id, message.id))
-      .run();
+      .returning({ threadId: messages.threadId }).get();
+    if (updated) this.fileCache.delete(updated.threadId);
   }
 
   receipt(threadId: string, requestId: string) {

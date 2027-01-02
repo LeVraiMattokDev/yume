@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -13,11 +13,12 @@ import { canLinkFiles } from "./fixtures/links.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "yume-stream-"));
 const cwd = join(dir, "worktree");
-const attachments = join(dir, "attachments", "one");
+const dataDir = join(dir, "data");
+const attachments = join(dataDir, "attachments", "one");
 const movie = join(cwd, "my clip.MP4");
 const secret = join(dir, "outside.mp4");
 const session = {};
-const streams = new FileStreams(() => ({ cwd, attachments }), {
+const streams = new FileStreams(() => ({ cwd, attachments, dataDir }), {
   allowedOrigins: ["http://localhost:1420", "https://app.example:8443", "https://*.example", "https://invalid.example; script-src *"],
   publicUrl: "https://public.example/prefix",
 });
@@ -59,7 +60,7 @@ it("resolves paths and file URLs within the worktree and the thread's attachment
 
 it("rejects traversal, foreign URLs, sibling attachments and directories", async () => {
   for (const path of ["../outside.mp4", secret, ".", "file:///etc/passwd", "file://host/clip.mp4",
-    pathToFileURL(cwd).href + "/%2e%2e/outside.mp4", join(dir, "attachments", "two", "clip.mp4")]) {
+    pathToFileURL(cwd).href + "/%2e%2e/outside.mp4", join(dataDir, "attachments", "two", "clip.mp4")]) {
     await expect(view(path)).rejects.toMatchObject({ code: "bad_request" });
   }
 });
@@ -135,7 +136,7 @@ it("passes Windows Explorer one verbatim selection argument", () => {
 });
 
 it("allows paired reads and views but restricts system actions to local owners", async () => {
-  const roots = () => ({ cwd, attachments });
+  const roots = () => ({ cwd, attachments, dataDir });
   const local = fileHandlers(roots, streams, "local", () => false);
   const paired = { device: "phone" };
   const request = { threadId: "one", path: "code.ts", action: "open" as const };
@@ -221,7 +222,7 @@ it("rechecks external authorization, signature and symlinks for every range", as
   const bytes = "\0\0\0\x18ftypisom0123456789";
   writeFileSync(path, bytes);
   let referenced = true;
-  const handlers = fileHandlers(() => ({ cwd, attachments }), streams, "local",
+  const handlers = fileHandlers(() => ({ cwd, attachments, dataDir }), streams, "local",
     (id, file) => referenced && id === "one" && file === target);
   const result = await handlers["files.view"]({ threadId: "one", path: target }, { device: null });
   if (!("ticket" in result)) throw new Error("Missing ticket");
@@ -241,4 +242,23 @@ it("rechecks external authorization, signature and symlinks for every range", as
     symlinkSync(replacement, path);
   }
   expect((await seek()).status).toBe(404);
+});
+
+it("rechecks the configured data directory's real path on an external seek", async () => {
+  const folder = join(realpathSync(dir), "outside");
+  mkdirSync(folder);
+  const path = join(folder, "movie.mp4");
+  writeFileSync(path, "\0\0\0\x18ftypisom0123456789");
+  const file = await streams.view({}, "one", path, () => true);
+  if (!("ticket" in file)) throw new Error("Missing ticket");
+  const backup = dataDir + "-backup";
+  renameSync(dataDir, backup);
+  try {
+    symlinkSync(folder, dataDir, "junction");
+    const response = await fetch(origin + file.ticket, { headers: { Range: "bytes=1-2" } });
+    expect(response.status).toBe(404);
+  } finally {
+    rmSync(dataDir, { force: true });
+    renameSync(backup, dataDir);
+  }
 });
