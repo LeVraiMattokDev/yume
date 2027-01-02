@@ -431,7 +431,7 @@ async function panelChecks(page, locale, name, trigger) {
 
 async function usageChecks(page, locale) {
   await page.getByRole("button", { name: USAGE[locale], exact: true }).click();
-  const screen = page.getByRole("dialog", { name: USAGE[locale] });
+  const screen = page.getByRole("dialog", { name: USAGE[locale], exact: true });
   const chart = screen.getByRole("slider").first();
   await chart.waitFor();
   // The view comes last: on Limits, the period goes away.
@@ -449,6 +449,9 @@ async function usageChecks(page, locale) {
       await choices.first().click();
     }
   }
+  // The width checks end on 24 hours, which can omit models with no recent demo turns.
+  await screen.locator('header [data-radio="30d"]').click();
+  await modelRows(screen).first().waitFor();
   await chart.focus();
   const last = await chart.getAttribute("aria-valuetext");
   await page.keyboard.press("ArrowLeft");
@@ -469,16 +472,23 @@ async function usageChecks(page, locale) {
   await page.evaluate(() => ["yume.usageHidden", "yume.usageView"].forEach((key) => localStorage.removeItem(key)));
 }
 
+// Usage retains the previous report while a new period loads.
+function modelRows(screen) {
+  return screen.locator('[aria-busy="false"] tbody tr:has(button[aria-haspopup="dialog"])');
+}
+
 /** WebKitGTK 2.52 computes position:relative on table rows as static. Exercise that layout in Chrome too. */
 async function modelChecks(page, screen, locale) {
-  const rows = screen.locator("tbody tr");
+  const rows = modelRows(screen);
   const agents = screen.locator('header button[aria-haspopup="dialog"]');
   for (const metric of ["cost", "tokens"]) {
     await screen.locator(`header [data-radio="${metric}"]`).click();
     await rows.first().waitFor();
     await rows.evaluateAll((items) => items.forEach((row) => { row.style.position = "static"; }));
-    for (const [i, action] of ["close", "outside", "escape"].entries()) {
-      const row = action === "escape" ? rows.filter({ has: page.locator('button[title="gpt-6.3-astra"]') }) : rows.nth(i);
+    // Reopen the first model for Escape after exercising a different row when available.
+    const alternate = (await rows.count()) > 1 ? rows.nth(1) : rows.first();
+    for (const action of ["close", "outside", "escape"]) {
+      const row = action === "outside" ? alternate : rows.first();
       const trigger = row.locator("button");
       const label = await trigger.locator("span").first().innerText();
       const tag = `${locale} ${metric} ${label} (${action})`;
@@ -1556,13 +1566,17 @@ async function phoneThreadChecks(page, locale) {
   // Back dismisses model details before Usage, then returns to the thread list.
   await page.getByRole("button", { name: USAGE[locale], exact: true }).tap();
   const usage = page.getByRole("dialog", { name: USAGE[locale], exact: true });
-  const model = usage.locator("tbody button").first();
+  const model = modelRows(usage).first().locator("button");
+  await model.waitFor();
+  await page.waitForFunction(() => history.state?.layers > 0);
+  const usageDepth = await page.evaluate(() => history.state.layers);
   const detail = page.getByRole("dialog", { name: await model.locator("span").first().innerText(), exact: true });
   await model.tap();
   await detail.waitFor();
-  await page.waitForFunction(() => history.state?.layers === 2);
+  await page.waitForFunction((depth) => history.state?.layers === depth + 1, usageDepth);
   await page.evaluate(() => history.back());
   await detail.waitFor({ state: "detached" });
+  check(await usage.isVisible() && await page.evaluate((depth) => history.state?.layers === depth, usageDepth), `${locale} phone: Back skipped Usage`);
   check(await model.evaluate((el) => el === document.activeElement), `${locale} phone: Back did not return to the model`);
   await page.evaluate(() => history.back());
   await usage.waitFor({ state: "detached" });
