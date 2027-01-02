@@ -197,11 +197,15 @@ export class CodexJsonParser implements LineParser {
       case "image_view":
       case "view_image":
         return this.tool(id, completed, "image_view", `Image · ${short(String(item.path ?? ""))}`, { path: item.path }, () => ({ isError: item.status === "failed" }));
-      case "mcp_tool_call":
-        return this.tool(id, completed, "mcp", `MCP · ${item.server ?? "?"} · ${item.tool ?? "?"}`, item.arguments, () => ({
-          ...(imageResult(item.result?.content) ?? { output: item.result ? truncate(contentToText(item.result.content)) : item.error ? String(item.error?.message ?? item.error) : undefined }),
+      case "mcp_tool_call": {
+        const images = imageResult(item.result?.content);
+        // A completion can be the first notification. Keep image bytes out of the displayed input.
+        const input = images ? { ...item, result: undefined } : item;
+        return this.tool(id, completed, "mcp", `MCP · ${item.server ?? "?"} · ${item.tool ?? "?"}`, input, () => ({
+          ...(images ?? { output: item.result ? truncate(contentToText(item.result.content)) : item.error ? String(item.error?.message ?? item.error) : undefined }),
           isError: item.status === "failed",
         }));
+      }
       case "web_search":
         return this.tool(id, completed, "web_search", `Web search · ${short(String(item.query ?? ""))}`, item, () => ({}));
       case "todo_list":

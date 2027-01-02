@@ -1,4 +1,4 @@
-import { imageResult } from "./images.ts";
+import { imageBlock, imageResult } from "./images.ts";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ARTIFACT_WRITES, type ContextUsage, type ModelOption, type ProviderQuota, type QuotaWindow, type QuotaWindowKind } from "@yume/protocol";
@@ -9,6 +9,23 @@ import { CLAUDE_ALIASES, CLAUDE_EFFORTS, prettyModelId } from "./models.ts";
 import { classifyTool } from "./tools.ts";
 import { readModelUsage, readTokens } from "./tokens.ts";
 import { APPROVAL_MS, promptWithAttachments, type ProviderEvent, type TurnContext } from "./types.ts";
+
+/** Keep ordinary results unchanged. Mixed results can include JSON beside the image blocks. */
+function toolResult(content: unknown) {
+  const images = imageResult(content);
+  if (!images) return { output: contentToText(content) };
+  const blocks = Array.isArray(content) ? content : [content];
+  const lines = blocks.map((block) => {
+    if (typeof block === "string") return /^data:image\//i.test(block) ? "" : block;
+    if (block?.type === "text" && typeof block.text === "string") return block.text;
+    return JSON.stringify(block, (_, value) => {
+      if (typeof value === "string" && /^data:image\//i.test(value)) return undefined;
+      if (value && typeof value === "object" && imageBlock(value)) return typeof value.text === "string" ? value.text : undefined;
+      return value;
+    });
+  });
+  return { imageSources: images.imageSources, output: lines.filter(Boolean).join("\n") };
+}
 
 /** Asked before each message: the CLI answers from what it knows, without a model request. */
 const CONTEXT_REQUEST = JSON.stringify({ type: "control_request", request_id: "context", request: { subtype: "get_context_usage" } });
@@ -205,7 +222,7 @@ export class ClaudeStreamParser implements LineParser {
           for (const block of message.content) {
             const b = block as Record<string, any>;
             if (b.type === "tool_result") {
-              out.push({ type: "tool.end", toolId: String(b.tool_use_id), ...(imageResult(b.content) ?? { output: contentToText(b.content) }), isError: Boolean(b.is_error) });
+              out.push({ type: "tool.end", toolId: String(b.tool_use_id), ...toolResult(b.content), isError: Boolean(b.is_error) });
             }
           }
         }

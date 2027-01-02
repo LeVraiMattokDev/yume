@@ -5,6 +5,14 @@ export const MAX_ENCODED = 4 * Math.ceil(MAX_IMAGE_BYTES / 3);
 
 type Block = Record<string, unknown>;
 
+/** Shared by extraction and the text formatter so both recognize the same binary payloads. */
+export function imageBlock(b: Block) {
+  const source = (b.source ?? b.inlineData ?? b.inline_data ?? b) as Block;
+  const mime = source.mimeType ?? source.media_type ?? source.mime_type;
+  if (b.type === "image" || b.type === "image_url" || b.type === "inputImage" || (typeof mime === "string" && mime.startsWith("image/"))) return { source, mime };
+  return undefined;
+}
+
 /** Only follow image-bearing protocol fields. Never interpret prose or a shell command as a file request. */
 export function imageResult(value: unknown) {
   const lines: string[] = [];
@@ -21,9 +29,9 @@ export function imageResult(value: unknown) {
     }
     if (typeof item !== "object") return;
     const b = item as Block;
-    const source = (b.source ?? b.inlineData ?? b.inline_data ?? b) as Block;
-    const mime = source.mimeType ?? source.media_type ?? source.mime_type;
-    if (b.type === "image" || b.type === "image_url" || b.type === "inputImage" || (typeof mime === "string" && mime.startsWith("image/"))) {
+    const block = imageBlock(b);
+    if (block) {
+      const { source, mime } = block;
       if (found.size >= MAX_IMAGES) return;
       const url = source.url ?? source.uri ?? b.imageUrl ?? (b.image_url as Block)?.url ?? b.image_url ?? source.path;
       const data = source.data ?? source.blob;

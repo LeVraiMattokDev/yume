@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, expect, it } from "vitest";
@@ -13,6 +13,7 @@ import { GeminiStreamParser } from "../src/providers/gemini.ts";
 import { readImages, imageResult } from "../src/providers/images.ts";
 import type { ProviderEvent } from "../src/providers/types.ts";
 import { storeToolImages } from "../src/tool-images.ts";
+import { ThreadService, type ThreadServiceDeps } from "../src/threads.ts";
 import { MessageAssembler } from "../src/turns.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "tool-images-"));
@@ -23,6 +24,60 @@ const save = (sources: string[]) => storeToolImages(sources, cwd, dir, "thread")
 const data = "iVBORw0KGgo=";
 const inline = `data:image/png;base64,${data}`;
 const image = { type: "image", mimeType: "image/png", data };
+
+it("creates the complete attachment path on the first read in an empty data directory", async () => {
+  const root = mkdtempSync(join(dir, "fresh-"));
+  expect(readdirSync(root)).toEqual([]);
+  const [ref] = storeToolImages([inline], cwd, root, "first");
+  if (ref?.kind !== "attachment") throw new Error("Missing attachment");
+  expect(ref.path).toMatch(/^[\w-]{8}\/image\.png$/);
+  expect(await readPreview(join(root, "attachments", "first"), ref.path)).toMatchObject({ dataUrl: inline });
+});
+
+it("removes tool images through thread deletion and drains the trash", async () => {
+  const dataDir = mkdtempSync(join(dir, "delete-"));
+  const id = "delete-me";
+  const folder = join(dataDir, "attachments", id);
+  expect(storeToolImages([inline], cwd, dataDir, id)).toMatchObject([{ kind: "attachment" }]);
+  expect(existsSync(folder)).toBe(true);
+  // Exercise the real deletion and trash, without a database, running turn or terminal.
+  let deleted = false;
+  const run = (_: string, work: () => unknown) => work();
+  const service = new ThreadService({
+    dataDir,
+    store: {
+      getThread: () => deleted ? undefined : { id, projectId: "project" },
+      getProject: () => ({ path: join(dataDir, "missing-repo") }),
+      deleteThread: () => { deleted = true; },
+    },
+    turns: { gate: { run }, pauseFor: (_: string, reason: string, work: () => unknown) => run(reason, work), forgetQueue: () => {} },
+    terminals: { closeThread: () => {} },
+    bus: { publish: () => {} },
+  } as unknown as ThreadServiceDeps);
+  await service.delete(id);
+  expect(deleted).toBe(true);
+  expect(existsSync(folder)).toBe(false);
+  await expect.poll(() => readdirSync(join(dataDir, ".trash"))).toEqual([]);
+});
+
+it("keeps Codex MCP input metadata without copying returned images to the input", () => {
+  const item = { type: "mcp_tool_call", id: "id", server: "test", tool: "inspect", arguments: { path: "one.jpg" } };
+  const start = (content: unknown) => new CodexJsonParser().push(JSON.stringify({ type: "item.completed", item: { ...item, result: { content } } }))[0];
+  expect(start("plain")).toMatchObject({ input: { ...item, result: { content: "plain" } } });
+  expect(start([image])).toMatchObject({ input: item });
+  expect(JSON.stringify(start([image]))).not.toContain(data);
+});
+
+it("keeps Claude text, nested content and JSON beside images", () => {
+  const result = (content: unknown) => new ClaudeStreamParser().push(JSON.stringify({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "a", content }] } }))[0];
+  const picture = { type: "image", source: { type: "base64", media_type: "image/png", data } };
+  expect(result("plain")).toMatchObject({ output: "plain" });
+  expect(result({ answer: 42 })).toMatchObject({ output: '{"answer":42}' });
+  expect(result([{ type: "text", text: "before" }, picture, { type: "text", text: "after" }])).toMatchObject({ imageSources: [inline], output: "before\nafter" });
+  const mixed = result({ answer: 42, content: ["nested", picture, { type: "text", text: "caption" }] });
+  expect(mixed).toMatchObject({ imageSources: [inline], output: expect.stringMatching(/42.*nested.*caption/) });
+  if (mixed?.type === "tool.end") expect(mixed.output).not.toContain(data);
+});
 
 it("extracts image results from the CLI streams", () => {
   const events = [
