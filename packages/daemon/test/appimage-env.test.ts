@@ -45,6 +45,19 @@ it("recognizes an extracted AppImage by APPDIR, not a folder next to it", () => 
   expect(env).toEqual({ PATH: "/opt/yume-tools/bin:/usr/bin" });
 });
 
+it("keeps user values that contain ':' or a folder named like a mount", () => {
+  const user = {
+    DOCKER_HOST: "unix:///home/me/.mount_docker/docker.sock",
+    API_URL: "https://example.org/.mount_cache/v1",
+    HTTPS_PROXY: "http://[::1]:8080",
+    NO_PROXY: "::1,localhost",
+    PYTHONHOME: "/opt/python",
+  };
+  const env: NodeJS.ProcessEnv = { APPDIR: app, ...user, PATH: `/opt/.mount_tools/bin:${app}/usr/bin:/usr/bin` };
+  cleanAppImageEnv(env, "linux");
+  expect(env).toEqual({ ...user, PATH: "/opt/.mount_tools/bin:/usr/bin" });
+});
+
 it("changes nothing outside an AppImage, on another system, or with an unusable APPDIR", () => {
   const own = { PYTHONHOME: "/opt/python", PYTHONPATH: "/src:", LD_LIBRARY_PATH: "/opt/lib:", GTK_THEME: "Nord", PATH: "/usr/bin" };
   for (const [extra, platform] of [
@@ -65,15 +78,25 @@ it.skipIf(process.platform !== "linux")("starts agents without the environment o
   const seen = join(dir, "seen");
   // Stands in for Claude Code: writes down the environment it was given.
   writeFileSync(join(dir, "claude"), `#!/bin/sh\nenv > "${seen}.tmp" && mv "${seen}.tmp" "${seen}"\necho "2.1.0 (Claude Code)"\n`, { mode: 0o755 });
-  const free = createServer().listen(0, "127.0.0.1");
-  await once(free, "listening");
-  const { port } = free.address() as AddressInfo;
-  free.close();
-  await once(free, "close");
-  const daemon = spawn(process.execPath, ["--import", "tsx", "src/main.ts", "--port", String(port), "--data-dir", dir], {
-    stdio: "ignore",
-    env: { ...process.env, ...fromAppImage, HOME: dir, YUME_TOKEN: TOKEN, YUME_NO_PRICE_FEED: "1", PATH: `${app}/usr/bin/:${dir}:${process.env.PATH}` },
-  });
+  // Picks a free port, starts the daemon on it, and tries again if another process took the port meanwhile.
+  let port = 0;
+  let daemon!: ReturnType<typeof spawn>;
+  for (let attempt = 1; ; attempt++) {
+    const free = createServer().listen(0, "127.0.0.1");
+    await once(free, "listening");
+    port = (free.address() as AddressInfo).port;
+    free.close();
+    await once(free, "close");
+    daemon = spawn(process.execPath, ["--import", "tsx", "src/main.ts", "--port", String(port), "--data-dir", dir], {
+      stdio: "ignore",
+      env: { ...process.env, ...fromAppImage, HOME: dir, YUME_TOKEN: TOKEN, YUME_NO_PRICE_FEED: "1", PATH: `${app}/usr/bin/:${dir}:${process.env.PATH}` },
+    });
+    const exited = once(daemon, "exit").then(() => "exited");
+    const ready = until("the daemon", () => existsSync(join(dir, "daemon.json"))).then(() => "ready");
+    const outcome = await Promise.race([exited, ready]).catch(() => "failed");
+    if (outcome === "ready") break;
+    if (attempt >= 5) throw new Error("the daemon did not start");
+  }
   try {
     await until("the daemon", () => existsSync(join(dir, "daemon.json")));
     const client = await connect(port);
