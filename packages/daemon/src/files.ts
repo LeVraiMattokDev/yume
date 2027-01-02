@@ -251,7 +251,12 @@ export type ViewReader<T> = (at: { path: string; real: string; external?: boolea
 async function protectedFile(path: string, dataDir: string) {
   const parts = path.toLowerCase().split(sep);
   const name = parts.at(-1)!;
-  if (/^(?:\.env|id_)|\.(?:pem|key|kdb|kdbx|keyx|keyring|keychain(?:-db)?|1pux|1pif|agilekeychain|opvault|bwdb)$/.test(name)) return true;
+  if ([".netrc", ".git-credentials", ".npmrc", ".pypirc"].includes(name)) return true;
+  const parent = parts.at(-2);
+  if ((parent === ".docker" && name === "config.json") || (parent === ".kube" && name === "config")) return true;
+  // Allow suffixes on SSH key names, including certificates, public keys and backups.
+  if (/^id_(?:rsa|ed25519(?:_sk)?|ecdsa(?:_sk)?|dsa)(?:$|[._~-])/.test(name)) return true;
+  if (/^\.env|\.(?:pem|key|kdb|kdbx|keyx|keyring|keychain(?:-db)?|1pux|1pif|agilekeychain|opvault|bwdb)$/.test(name)) return true;
   if (parts.some((part) => [".ssh", ".gnupg", ".aws", ".yume", ".password-store", "keyrings", "keychains"].includes(part)
     || /(?:keepass|1password|bitwarden|\.opvault$|\.agilekeychain$)/.test(part))) return true;
   if (parts.some((part, i) => part === ".config" && parts[i + 1] === "gh")) return true;

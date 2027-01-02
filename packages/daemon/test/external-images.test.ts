@@ -271,6 +271,8 @@ it("refuses sensitive paths even for an owner with exact references", async () =
   launch.mockClear();
   for (const name of [
     ".ssh/photo.png", ".gnupg/test.txt", ".aws/credentials", ".config/gh/hosts.yml", ".yume/token", "custom-data/tokens/token.txt",
+    ".netrc", ".git-credentials", ".npmrc", ".pypirc", ".docker/config.json", ".kube/config",
+    "id_ed25519.pub", "id_rsa-cert.pub", "id_ecdsa-cert", "id_dsa.bak", "id_ecdsa_sk.old", "id_ed25519_sk.pub.backup",
     ".env", ".env.production", "secret.PEM", "secret.key", "id_ed25519", ".local/share/keyrings/login.keyring",
     ".password-store/login.txt", "vault.kdbx", "KeePass/passwords.txt", "backup.1pux", ".config/1Password/data.json", "bitwarden_export.csv",
   ]) {
@@ -286,6 +288,14 @@ it("refuses sensitive paths even for an owner with exact references", async () =
     }
   }
   expect(launch).not.toHaveBeenCalled();
+});
+
+it("allows a referenced image with an unrelated id_ filename", async () => {
+  const path = join(dir, "id_photo.png");
+  writeFileSync(path, png);
+  message(path);
+  expect(await view(path)).toMatchObject({ kind: "image", path, canOpen: true });
+  expect(await handlers["files.read"]({ threadId, path }, owner)).toMatchObject({ kind: "image", path });
 });
 
 it("caches exact paths per thread and invalidates on insert, edit, rewind and deletion", () => {
