@@ -2142,6 +2142,17 @@ async function commitChecks(page) {
   await context.close();
 }
 
+// The background attribute changes before the sheet and message margins settle.
+// Poll each frame so replacement transitions count, but looping indicators never block.
+async function waitForChatLayout(page, background) {
+  await page.waitForFunction((background) => {
+    const sheet = document.querySelector(`[data-chat-background="${background}"] .conversation-sheet`);
+    return sheet && !sheet.getAnimations({ subtree: true }).some((animation) =>
+      (animation.pending || animation.playState === "running") && Number.isFinite(animation.effect?.getComputedTiming().endTime)
+    );
+  }, background, { timeout: 5000 });
+}
+
 async function checkSkyHeader(sheet, tag) {
   const { flush, square, overflow } = await sheet.evaluate((el) => {
     const main = el.closest("main");
@@ -2188,7 +2199,7 @@ async function checkSkyHeader(sheet, tag) {
     }, { top, side, bottom });
     const layout = async (chatBackground) => {
       await page.evaluate(async (chatBackground) => (await import("/src/state/store.ts")).set({ chatBackground }), chatBackground);
-      await page.locator(`[data-chat-background="${chatBackground}"] .conversation-sheet`).waitFor();
+      await waitForChatLayout(page, chatBackground);
       return sheet.evaluate((el) => {
         const box = (selector) => {
           const { left, width } = el.querySelector(selector).getBoundingClientRect();
@@ -2232,6 +2243,7 @@ async function checkSkyHeader(sheet, tag) {
   const sheet = page.locator(".conversation-sheet");
   const reply = sheet.locator(".chat-messages > [data-message]").nth(1);
   const background = (item) => item.evaluate((el) => getComputedStyle(el).backgroundColor);
+  await waitForChatLayout(page, "solid");
   const paper = await background(sheet);
   const composer = sheet.locator(".thread-footer [data-popover-edge]");
   const solidComposer = await composer.boundingBox();
@@ -2240,6 +2252,7 @@ async function checkSkyHeader(sheet, tag) {
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByRole("tab", { name: "Appearance" }).click();
   await page.getByRole("radio", { name: "Theme sky" }).click();
+  await waitForChatLayout(page, "sky");
   const skyComposer = await composer.boundingBox();
   check(Math.abs(skyComposer.x - solidComposer.x) < 0.5 && Math.abs(skyComposer.width - solidComposer.width) < 0.5,
     "The sky composer moved relative to Solid");
@@ -2259,14 +2272,17 @@ async function checkSkyHeader(sheet, tag) {
   const replyText = (el) => { const r = el.querySelector(".group\\/msg") ?? el.firstElementChild; const b = r.getBoundingClientRect(); return [b.left, b.width]; };
   const skyText = await reply.evaluate(replyText);
   await page.getByRole("radio", { name: "Solid color" }).click();
+  await waitForChatLayout(page, "solid");
   check(await background(sheet) === paper, "The solid chat background was not restored");
   check(await reply.evaluate((el, [left, width]) => { const r = el.querySelector(".group\\/msg") ?? el.firstElementChild; const b = r.getBoundingClientRect(); return Math.abs(b.left - left) < 0.5 && Math.abs(b.width - width) < 0.5; }, skyText), "Switching the chat background moved the reply text");
   const rail = page.locator(".clairiere > :first-child");
   for (const theme of ["day", "sunrise", "sunset", "dusk", "mist"]) {
     await page.locator(`#settings-appearance [data-radio="${theme}"]`).click();
     await page.locator(`html[data-theme="${theme}"]`).waitFor();
+    await waitForChatLayout(page, "solid");
     const solid = await background(rail);
     await page.getByRole("radio", { name: "Theme sky" }).click();
+    await waitForChatLayout(page, "sky");
     const veil = await background(rail);
     await checkSkyHeader(sheet, theme);
     check(veil.startsWith("rgba(") && veil !== "rgba(0, 0, 0, 0)" && await background(header) === veil, `${theme}: mismatched sky veils`);
@@ -2278,6 +2294,7 @@ async function checkSkyHeader(sheet, tag) {
         getComputedStyle(main.parentElement, "::before").maskImage === "none";
     }), `${theme}: keep sky clear around the sheet`);
     await page.getByRole("radio", { name: "Solid color" }).click();
+    await waitForChatLayout(page, "solid");
     check(solid.startsWith("rgb(") && await background(rail) === solid && await background(header) === await background(sheet), `${theme}: solid surfaces were not restored`);
   }
   await page.evaluate(async () => {
@@ -2287,6 +2304,7 @@ async function checkSkyHeader(sheet, tag) {
   });
   const tools = page.locator(".clairiere > main + div");
   await tools.locator(":scope > [role=separator]").waitFor();
+  await waitForChatLayout(page, "sky");
   const gutter = await tools.evaluate((panel) => {
     const main = panel.previousElementSibling;
     const header = main.querySelector(".conversation-sheet > header");
