@@ -12,9 +12,9 @@ import { displayPath } from "../lib/paths.ts";
 import { usePhone } from "../lib/phone.ts";
 import { checkForUpdates, installUpdate, selectChannel, updateChannel, useAppUpdate } from "../lib/updater.ts";
 import { APP_VERSION, RELEASES } from "../lib/whats-new.ts";
-import { call, openConnect, openDen, openMcp, openScreen, setEnterQueues, setShowMoonPhase, showContributors, showWhatsNew, updateSettings, useApp, useHere, type SettingsPane } from "../state/store.ts";
+import { call, openConnect, openDen, openMcp, openScreen, setChatBackground, setEnterQueues, setShowMoonPhase, showContributors, showWhatsNew, updateSettings, useApp, useHere, type SettingsPane } from "../state/store.ts";
 import { effortLabel } from "./EffortPicker.tsx";
-import { IconAgents, IconCheck, IconChevron, IconContributor, IconCopy, IconFolder, IconHome, IconInfo, IconKeyboard, IconNote, IconPlug, IconSettings, IconSparkle } from "./icons.tsx";
+import { IconAgents, IconCheck, IconChevron, IconContributor, IconCopy, IconFolder, IconHome, IconInfo, IconKeyboard, IconNote, IconPlug, IconSettings, IconSparkle, IconSun } from "./icons.tsx";
 import { AppShotSetting } from "./AppShot.tsx";
 import { DictationSetting } from "./Dictation.tsx";
 import { Modal, Row, Section, SoftButton, Toggle } from "./Modal.tsx";
@@ -57,6 +57,7 @@ export function SettingsScreen() {
 
   const panes: Pane[] = [
     { id: "general", label: t.settings.general, Icon: IconSettings, content: <General /> },
+    { id: "appearance", label: t.settings.appearance, Icon: IconSun, content: <Appearance /> },
     { id: "agents", label: t.settings.agents, Icon: IconAgents, content: <Agents /> },
   ];
   if (keepsPrompts) panes.push({ id: "prompts", label: isServedApp() ? t.prompts.title : t.prompts.withSkills, Icon: IconNote, content: <>{!isServedApp() && <Skills />}<SavedPrompts onDirty={setDirty} /></> });
@@ -234,8 +235,6 @@ function CopyCommand({ command, label }: { command: string; label: string }) {
 }
 
 function General() {
-  const showMoonPhase = useApp((s) => s.showMoonPhase);
-  const theme = useApp((s) => s.theme);
   const t = useT();
   const locale = useLocale();
   return (
@@ -249,21 +248,43 @@ function General() {
             onChange={setLocale}
           />
         </Row>
-        <Row label={t.themes.sky}>
-          <div className="flex flex-wrap items-center justify-end gap-3">
-            <span className="text-sm text-ink-soft phone:hidden">{t.themes[theme]}</span>
-            <SkyChoices />
-          </div>
-        </Row>
-        <Row label={t.moon.widget}>
-          <Toggle checked={showMoonPhase} onChange={setShowMoonPhase} label={t.moon.widget} />
-        </Row>
         <ChatsFolder />
         <DictationSetting />
       </Section>
       <T3Import />
       <Beta />
     </>
+  );
+}
+
+function Appearance() {
+  const t = useT();
+  const chatBackground = useApp((s) => s.chatBackground);
+  const showMoonPhase = useApp((s) => s.showMoonPhase);
+  const theme = useApp((s) => s.theme);
+  return (
+    <Section title={t.settings.appearance}>
+      <Row label={t.themes.sky}>
+        <div className="flex flex-wrap items-center justify-end gap-3">
+          <span className="text-sm text-ink-soft phone:hidden">{t.themes[theme]}</span>
+          <SkyChoices />
+        </div>
+      </Row>
+      <Row label={t.settings.chatBackground} hint={t.settings.chatBackgroundHint}>
+        <Segmented
+          label={t.settings.chatBackground}
+          value={chatBackground}
+          options={[
+            { id: "solid", label: t.settings.solidColor },
+            { id: "sky", label: t.settings.themeSky },
+          ]}
+          onChange={setChatBackground}
+        />
+      </Row>
+      <Row label={t.moon.widget}>
+        <Toggle checked={showMoonPhase} onChange={setShowMoonPhase} label={t.moon.widget} />
+      </Row>
+    </Section>
   );
 }
 

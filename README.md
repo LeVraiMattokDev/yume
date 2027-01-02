@@ -21,13 +21,13 @@ Yume (夢, "dream") drives your coding agents from one interface: **Claude Code*
 - **Terminal tabs.** Keep up to four shells per thread. Hide the panel and return to the same shell and its output. Click a location such as `src/app.ts:42` to open that line in Files. Select output and choose **Quote** from the context menu to add it to your draft. On a paired phone, select any active terminal to pick up where you left off.
 - **Overview of a thread.** Press Ctrl+Alt+B to see its branch, pull request, checks, changed files and commits beside the conversation. Open a patch in place, or ask the agent to fix the checks that fail.
 - **Desktop workspace.** Choose the project and workspace below the message box. Usage and Settings sit below the threads. Click the branch under a thread title or press Ctrl+Shift+G to open Changes, then choose Expand review to see files and code side by side on wide screens. Press Escape to return to the conversation. Compare has the same Expand review and Restore layout controls. Press Ctrl+B to fold the sidebar into a strip of shortcuts. Ctrl+K switches threads at any width. Quote a phrase like `"terminal panel"` to keep the words together or start with `>` to list actions only.
-- **Optional moon phase.** The calendar is off by default. Enable Moon phase widget in Settings > General on each device. The painted Yume logo stays.
+- **Optional moon phase.** The calendar is off by default. Enable Moon phase widget in Settings > Appearance on each device. The painted Yume logo stays.
 - **More than text.** Agents can make pages, designs, documents and small interfaces, with a live preview.
 - **On your phone.** Follow threads and answer requests from Android, iPhone or a browser. In the native app, pin a thread, filter for new replies, open existing comparisons, type `/` for saved prompts and tap a thread title to see token usage and estimated API cost. [Set it up](docs/PHONE.md).
 - **Bakus (beta).** Small bots with their own web browser, for the dull hours of the web. [Meet them](docs/FEATURES.md#bakus-beta).
 - **Open to assistants.** Another assistant can drive Yume over MCP. [Connect one](docs/MCP.md).
 
-The [full feature list](docs/FEATURES.md) also covers dictation, usage and limits, the Moon phase widget, themes, languages and shortcuts.
+The [full feature list](docs/FEATURES.md) also covers dictation, usage and limits, the Moon phase widget, themes, chat backgrounds, languages and shortcuts.
 
 | | |
 | --- | --- |

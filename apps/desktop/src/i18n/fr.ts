@@ -961,6 +961,11 @@ export const fr: Messages = {
   settings: {
     title: "Réglages",
     general: "Général",
+    appearance: "Apparence",
+    chatBackground: "Fond de discussion",
+    chatBackgroundHint: "Utiliser le même ciel que sur l’écran Nouveau fil.",
+    solidColor: "Couleur unie",
+    themeSky: "Ciel du thème",
     language: "Langue",
     agents: "Agents",
     showAgent: (label) => `Afficher ${label}`,

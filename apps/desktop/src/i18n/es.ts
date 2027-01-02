@@ -962,6 +962,11 @@ export const es: Messages = {
   settings: {
     title: "Ajustes",
     general: "General",
+    appearance: "Apariencia",
+    chatBackground: "Fondo del chat",
+    chatBackgroundHint: "Usa el mismo cielo que en la pantalla Nuevo hilo.",
+    solidColor: "Color sólido",
+    themeSky: "Cielo del tema",
     language: "Idioma",
     agents: "Agentes",
     showAgent: (label) => `Mostrar ${label}`,
