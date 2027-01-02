@@ -2150,6 +2150,7 @@ async function commitChecks(page) {
   const reply = sheet.locator(".chat-messages > [data-message]").nth(1);
   const background = (item) => item.evaluate((el) => getComputedStyle(el).backgroundColor);
   const paper = await background(sheet);
+  const header = sheet.locator(":scope > header");
   await reply.waitFor();
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByRole("tab", { name: "Appearance" }).click();
@@ -2162,6 +2163,11 @@ async function commitChecks(page) {
       composer && footer.getBoundingClientRect().bottom - composer.getBoundingClientRect().bottom >= 8;
   }), "The sky composer lost its bottom gap");
   check(await background(reply) === paper, "The reply lost its paper over the sky");
+  check(await reply.evaluate((el) => {
+    const style = getComputedStyle(el);
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    return parseFloat(style.paddingInlineStart) >= rem && parseFloat(style.paddingTop) >= 0.75 * rem;
+  }), "Sky replies need room around the text and tool rows");
   await page.getByRole("radio", { name: "Solid color" }).click();
   check(await background(sheet) === paper, "The solid chat background was not restored");
   const rail = page.locator(".clairiere > :first-child");
@@ -2170,8 +2176,14 @@ async function commitChecks(page) {
     await page.locator(`html[data-theme="${theme}"]`).waitFor();
     const solid = await background(rail);
     await page.getByRole("radio", { name: "Theme sky" }).click();
-    check(solid.startsWith("rgb(") && await background(rail) === solid, `${theme}: sidebar must stay opaque in both modes`);
+    const clear = "rgba(0, 0, 0, 0)";
+    check(await background(rail) === clear && await background(header) === clear, `${theme}: the sidebar and header must reveal the sky`);
+    check(await rail.evaluate((el) => {
+      const veil = getComputedStyle(el.parentElement, "::before");
+      return veil.backgroundColor.startsWith("rgba(") && veil.backgroundColor !== "rgba(0, 0, 0, 0)" && veil.maskImage.includes("linear-gradient");
+    }), `${theme}: missing translucent sky veil`);
     await page.getByRole("radio", { name: "Solid color" }).click();
+    check(solid.startsWith("rgb(") && await background(rail) === solid && await background(header) === await background(sheet), `${theme}: solid surfaces were not restored`);
   }
   await context.close();
 }

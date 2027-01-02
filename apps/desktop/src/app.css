@@ -723,8 +723,76 @@ body:has([data-panel-approvals]) .yume-backdrop:has(> .yume-panel) {
   scrollbar-color: rgb(255 255 255 / 0.2) transparent;
 }
 
-/* Reveal the same window painting as New thread. Keep text on theme paper.
-   Spread the paper into the gaps so switching never reflows the transcript. */
+/* One veil over the window painting. Union the two fades so the top left
+   corner gets the same tint as the rest of the rail, even while resizing. */
+[data-chat-background="sky"] {
+  --sky-veil: rgb(7 13 28 / 76%);
+}
+
+:root[data-theme="dusk"] [data-chat-background="sky"] {
+  --sky-veil: rgb(7 13 28 / 69%);
+}
+
+[data-chat-background="sky"] .clairiere {
+  isolation: isolate;
+  --rail-mask: linear-gradient(to right, black var(--sidebar-width), transparent calc(var(--sidebar-width) + 6rem));
+}
+
+[data-chat-background="sky"] .clairiere:has([data-compare="wide"]) {
+  --rail-mask: linear-gradient(transparent, transparent);
+}
+
+[data-chat-background="sky"] .clairiere::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--sky-veil);
+  mask-image: var(--rail-mask), var(--header-mask, linear-gradient(transparent, transparent));
+}
+
+[data-chat-background="sky"] .clairiere:has(.chat-sheet) {
+  --header-mask: linear-gradient(black 7rem, transparent 13rem);
+}
+
+/* Phone conversations have no adjacent rail. Include the safe area above the title. */
+[data-chat-background="sky"] > div > main:has(.chat-sheet) {
+  background: linear-gradient(var(--sky-veil) calc(var(--safe-top) + 8rem), transparent calc(var(--safe-top) + 11rem));
+}
+
+/* Keep secondary labels legible over the white selection and hover fills. */
+[data-chat-background="sky"] .thread-rail :is([class~="text-white/70"], [class~="text-white/75"]) {
+  color: rgb(255 255 255 / 85%);
+}
+
+/* Avoid stacking two white fills on the fold and archive undo buttons. */
+[data-chat-background="sky"] .thread-rail [data-fold]:is([aria-expanded="false"], :hover),
+[data-chat-background="sky"] .thread-rail .yume-drawer button.yume-tool-in {
+  background-color: rgb(7 13 28 / 35%);
+}
+
+[data-chat-background="sky"] :is(.chat-sheet > header, .baku-header) {
+  color: white;
+  --color-cloud-warm: var(--sky-veil);
+  --color-ink: white;
+  --color-ink-soft: rgb(255 255 255 / 90%);
+  --color-ink-mute: rgb(255 255 255 / 85%);
+  --color-sky-ink: white;
+  --color-cloud-line: rgb(255 255 255 / 12%);
+  --color-cloud-shade: rgb(255 255 255 / 18%);
+  background-color: transparent;
+  border-color: transparent;
+}
+
+/* Comparison cards sit below the window header and can scroll past its fade. */
+[data-chat-background="sky"] .chat-sheet[data-contender] > header {
+  background-color: var(--sky-veil);
+  --color-leaf-ink: color-mix(in srgb, var(--color-leaf) 30%, white);
+  --color-ember-ink: color-mix(in srgb, var(--color-ember) 30%, white);
+}
+
+/* Keep messages on theme paper. */
 [data-chat-background="sky"] .chat-sheet {
   background-color: transparent;
 }
@@ -743,7 +811,15 @@ body:has([data-panel-approvals]) .yume-backdrop:has(> .yume-panel) {
   --jump-base: var(--color-cloud);
   background-color: var(--color-cloud);
   border-radius: var(--radius-control);
-  box-shadow: 0 0 0 0.5rem var(--color-cloud);
+
+  &[data-message] {
+    border-radius: var(--radius-bubble);
+    padding: 0.75rem 1rem;
+  }
+
+  &:not([data-message]) {
+    box-shadow: 0 0 0 0.5rem var(--color-cloud);
+  }
 }
 
 [data-chat-background="sky"] .user-message :is(.message-actions, [role="alertdialog"]) {

@@ -320,7 +320,8 @@ export function App() {
     document.documentElement.style.setProperty("--sidebar-width", `${sidebarWidth}px`);
   }, [sidebarWidth]);
 
-  const sidebarColor = themeInfo(theme).shade;
+  // The desktop veil spans both grid columns. On phones the list fills the window.
+  const sidebarColor = chatBackground === "solid" ? themeInfo(theme).shade : phone ? "var(--sky-veil)" : "transparent";
 
   const view = (
     <ErrorBoundary place={activeThreadId ?? comparison?.id ?? String(den)}>
