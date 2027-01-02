@@ -37,14 +37,26 @@ export function servedAddress(status: ServeStatus, port: number): ServedAddress 
 const COMMANDS = process.platform === "darwin" ? ["tailscale", "/Applications/Tailscale.app/Contents/MacOS/Tailscale"] : ["tailscale"];
 
 /** Reads the configuration of `tailscale serve`, never changes it. Null without a running Tailscale. */
-export async function readServeStatus(): Promise<ServeStatus | null> {
+export function readServeStatus(): Promise<ServeStatus | null> {
+  return readStatus<ServeStatus>(["serve", "status", "--json"]);
+}
+
+/** Before Serve or Funnel is configured, only the node status has the machine's DNS name. */
+export async function readTailnetHost(): Promise<string | null> {
+  const status = await readStatus<{ BackendState?: string; Self?: { DNSName?: string; Online?: boolean } }>(["status", "--json", "--peers=false"]);
+  if (status?.BackendState !== "Running" || status.Self?.Online === false) return null;
+  const name = status.Self?.DNSName;
+  return typeof name === "string" ? name.replace(/\.$/, "") || null : null;
+}
+
+async function readStatus<T>(args: string[]): Promise<T | null> {
   for (const command of COMMANDS) {
     const output = await new Promise<string | null>((resolve) =>
-      execFile(command, ["serve", "status", "--json"], { timeout: 5000, windowsHide: true }, (err, stdout) => resolve(err ? null : stdout)),
+      execFile(command, args, { timeout: 5000, windowsHide: true }, (err, stdout) => resolve(err ? null : stdout)),
     );
     if (output === null) continue;
     try {
-      return JSON.parse(output || "{}") as ServeStatus;
+      return JSON.parse(output || "{}") as T;
     } catch {
       return null;
     }

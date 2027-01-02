@@ -47,7 +47,7 @@ import { searchMessages } from "./search.ts";
 import type { T3ImportService } from "./t3/import.ts";
 import type { UsageService } from "./usage.ts";
 import { handlePair, Pairing } from "./pairing.ts";
-import { readServeStatus, servedAddress } from "./tailscale.ts";
+import { readServeStatus, readTailnetHost, servedAddress } from "./tailscale.ts";
 import type { TunnelService } from "./tunnel.ts";
 import { serveWeb } from "./web.ts";
 import type { BakuService } from "./baku/service.ts";
@@ -445,6 +445,10 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       if (!s.device) throw new RpcError("bad_request", "Only from a paired phone");
       devices.setPush(s.device, p);
       return { ok: true };
+    },
+    "remote.tailnetHost": (_p, s) => {
+      requireOwner(s);
+      return readTailnetHost();
     },
     "remote.addresses": async () => {
       const { url: tailnet } = await tailnetAddress();
