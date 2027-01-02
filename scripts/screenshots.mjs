@@ -432,8 +432,13 @@ for (const theme of ["day", "dusk"]) {
   const usage = page.getByRole("dialog", { name: "Usage" });
   await usage.getByRole("slider", { name: "Cost per day" }).waitFor();
 
-  // 27. What each agent cost over a month (the Cost view opens first)
+  // 27. The usage of one model, opened from the monthly Cost view
+  await usage.locator("tbody button").first().click();
+  await page.waitForFunction(() => document.querySelectorAll('[role="dialog"]').length === 2);
+  await page.mouse.move(5, 5);
   await shot(page, "27-usage-models", { settle: 800 });
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => document.querySelectorAll('[role="dialog"]').length === 1);
 
   // 54. The usage as a picture to share
   await shareCard(page, "54-share-usage");
