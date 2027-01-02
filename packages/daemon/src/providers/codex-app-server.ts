@@ -549,11 +549,9 @@ export function codexQuota(raw: unknown, now = Date.now()): ProviderQuota | null
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, any>;
   const windows: QuotaWindow[] = [];
-  for (const id of ["primary", "secondary"]) {
-    const w = r[id];
+  for (const w of [r.primary, r.secondary]) {
     if (!w || typeof w.usedPercent !== "number") continue;
     windows.push({
-      id,
       kind: windowKind(w.windowDurationMins),
       usedFraction: Math.min(1, Math.max(0, w.usedPercent / 100)),
       resetsAt: typeof w.resetsAt === "number" ? w.resetsAt * 1000 : null,

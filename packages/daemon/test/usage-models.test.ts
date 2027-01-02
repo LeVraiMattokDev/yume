@@ -116,8 +116,8 @@ describe("subscription limits, as each CLI reports them", () => {
     );
     expect(quota?.plan).toBe("plus");
     expect(quota?.groups[0]?.windows).toEqual([
-      { id: "primary", kind: "5h", usedFraction: 0.01, resetsAt: 1797695691_000, durationMs: 18_000_000 },
-      { id: "secondary", kind: "week", usedFraction: 0.22, resetsAt: 1798054622_000, durationMs: 604_800_000 },
+      { kind: "5h", usedFraction: 0.01, resetsAt: 1797695691_000, durationMs: 18_000_000 },
+      { kind: "week", usedFraction: 0.22, resetsAt: 1798054622_000, durationMs: 604_800_000 },
     ]);
   });
 
@@ -140,8 +140,8 @@ describe("subscription limits, as each CLI reports them", () => {
     });
     const quota = agyQuota(json, 1);
     expect(quota?.groups.map((g) => g.name)).toEqual(["Gemini Models", "Claude and GPT models"]);
-    expect(quota?.groups[0]?.windows[0]).toEqual({ id: "5h", kind: "5h", usedFraction: expect.closeTo(0.05, 5), resetsAt: Date.parse("2026-12-19T15:56:10Z") });
-    expect(quota?.groups[1]?.windows[0]).toEqual({ id: "weekly", kind: "week", usedFraction: 0, resetsAt: null });
+    expect(quota?.groups[0]?.windows[0]).toEqual({ kind: "5h", usedFraction: expect.closeTo(0.05, 5), resetsAt: Date.parse("2026-12-19T15:56:10Z") });
+    expect(quota?.groups[1]?.windows[0]).toEqual({ kind: "week", usedFraction: 0, resetsAt: null });
     expect(agyQuota("not json")).toBeNull();
   });
 });

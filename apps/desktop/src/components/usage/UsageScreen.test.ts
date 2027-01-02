@@ -78,8 +78,8 @@ it("renders a named row per limit and keeps reset times independent of pace", as
         quota: {
           plan: "Plus", checkedAt: now,
           groups: [{ name: "Models", windows: [
-            { id: "primary", kind: "5h", usedFraction: 0.25, resetsAt: now + 3600000 },
-            { id: "secondary", kind: "other", usedFraction: 0.9, resetsAt: now + 7200000 },
+            { kind: "5h", usedFraction: 0.25, resetsAt: now + 3600000 },
+            { kind: "other", usedFraction: 0.9, resetsAt: now + 7200000 },
             { kind: "week", usedFraction: 0.5, resetsAt: null },
             { kind: "day", usedFraction: 1, resetsAt: now - 3600000 },
           ] }],
@@ -91,6 +91,8 @@ it("renders a named row per limit and keeps reset times independent of pace", as
     const rows = [...host.querySelectorAll("[data-limit]")];
     expect(rows).toHaveLength(4);
     const meter = rows[0]!.querySelector('[role="meter"]')!;
+    expect(rows[0]!.firstElementChild?.textContent).toBe("Codex · 5 hours");
+    expect(rows[2]!.firstElementChild?.textContent).toBe("Codex · Week");
     expect(meter.getAttribute("aria-label")).toBe("Codex, Models, 5 hours");
     expect(meter.getAttribute("aria-valuenow")).toBe("75");
     expect(rows[0]!.querySelector("strong")?.textContent).toBe("75% left");
@@ -99,11 +101,11 @@ it("renders a named row per limit and keeps reset times independent of pace", as
     expect(rows[3]!.querySelector('[role="meter"]')).toBeNull();
     expect(rows[3]!.querySelector("time")).not.toBeNull();
 
-    // The primary window changes duration and position on refresh, but keeps its identity.
+    // Changing the value, reset time and order keeps the same limit mounted.
     const usage = getState().usage![0]!;
     const quota = usage.quota!;
     const group = quota.groups[0]!;
-    const windows = [group.windows[1]!, { ...group.windows[0]!, kind: "other" as const, resetsAt: null }];
+    const windows = [group.windows[1]!, { ...group.windows[0]!, usedFraction: 0.45, resetsAt: null }];
     await act(async () => set({ usage: [{ ...usage, quota: { ...quota, groups: [{ ...group, windows }] } }] }));
     const refreshed = host.querySelectorAll("[data-limit]");
     expect(refreshed[0]).toBe(rows[1]);

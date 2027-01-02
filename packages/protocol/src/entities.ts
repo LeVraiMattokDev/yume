@@ -445,8 +445,6 @@ export type QuotaWindowKind = "5h" | "day" | "week" | "month" | "other";
 
 /** One rate limit window, as reported by the provider (never estimated by Yume). */
 export interface QuotaWindow {
-  /** Provider window identifier within its group, when distinct windows can share a kind. */
-  id?: string;
   kind: QuotaWindowKind;
   /** Share of the window already used, 0 to 1. */
   usedFraction: number;

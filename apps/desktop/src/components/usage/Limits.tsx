@@ -1,5 +1,5 @@
 import { StreamingMark, cx } from "@yume/ui";
-import type { ProviderUsage, QuotaWindow } from "@yume/protocol";
+import type { ProviderUsage, QuotaGroup, QuotaWindow } from "@yume/protocol";
 import { getLocale, useT, type Messages } from "../../i18n/index.ts";
 import { formatCount, formatTokens, relativeTime } from "../../lib/format.ts";
 import { limitsOrder, localText, noLimitsText, quotaPace } from "../../lib/usage.ts";
@@ -43,12 +43,12 @@ function ProviderLimits({ usage, busy }: { usage: ProviderUsage; busy: boolean }
   const t = useT();
   const { quota, local } = usage;
   return (
-    <article className="grid gap-x-6 gap-y-3 @5xl:grid-cols-[13rem_minmax(0,1fr)]">
-      <header className="flex flex-wrap items-center gap-2 self-start @5xl:pt-2">
+    <article>
+      <header className="mb-2 flex flex-wrap items-center gap-2">
         <AgentMark id={usage.providerId} size={26} />
         <h2 className="min-w-0 wrap-anywhere text-base font-semibold text-ink">{usage.label}</h2>
         {quota?.plan && <span className="wrap-anywhere rounded-full bg-sky/10 px-2 py-0.5 text-2xs font-medium text-sky-ink capitalize">{quota.plan}</span>}
-        <span className="text-xs text-ink-mute empty:hidden">{quota && quota.groups.length > 0 && Date.now() - quota.checkedAt > OLD_MS && relativeTime(quota.checkedAt)}</span>
+        <span className="ml-auto text-xs text-ink-mute">{quota && quota.groups.length > 0 && Date.now() - quota.checkedAt > OLD_MS && relativeTime(quota.checkedAt)}</span>
         {(usage.refresh === "request" || usage.refresh === "slow") && (
           <SoftButton onClick={() => attempt(loadUsage({ refresh: true, providerId: usage.providerId }))} disabled={busy} title={usage.refresh === "request" ? t.usage.checkHint : undefined}>
             {busy ? t.usage.checking : t.usage.check}
@@ -60,8 +60,8 @@ function ProviderLimits({ usage, busy }: { usage: ProviderUsage; busy: boolean }
           quota.groups.map((group) => (
             <section key={group.name ?? usage.providerId} className="not-first:mt-3">
               {group.name && <h3 className="text-xs font-medium wrap-anywhere text-ink-mute">{group.name}</h3>}
-              {group.windows.map((w) => (
-                <Window key={windowKey(usage.providerId, w)} window={w} provider={usage.label} group={group.name} />
+              {windowRows(usage.providerId, group).map(({ key, window }) => (
+                <Window key={key} window={window} provider={usage.label} group={group.name} />
               ))}
             </section>
           ))
@@ -89,10 +89,15 @@ function statusText(u: ProviderUsage, t: Messages) {
   }
 }
 
-/** Scope IDs survive a model rename. Older reports only identify ordinary windows by kind and duration. */
-function windowKey(provider: string, w: QuotaWindow) {
-  const id = w.scope ? `scope:${w.scope.id}` : w.id ?? `${w.kind}:${w.durationMs ?? ""}`;
-  return `${provider}:${id}`;
+/** Only identical buckets need a tie-breaker. Usage, reset times and model labels change on refresh. */
+function windowRows(provider: string, group: QuotaGroup) {
+  const occurrences = new Map<string, number>();
+  return group.windows.map((window) => {
+    const id = JSON.stringify([provider, group.name, window.kind, window.scope?.id, window.durationMs]);
+    const occurrence = occurrences.get(id) ?? 0;
+    occurrences.set(id, occurrence + 1);
+    return { key: `${id}:${occurrence}`, window };
+  });
 }
 
 /** One window: what is left, as a bar, with a mark where an even use would be, and when it resets. */
@@ -106,18 +111,15 @@ function Window({ window: w, provider, group }: { window: QuotaWindow; provider:
   return (
     <div
       data-limit
-      className={cx(
-        "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 py-2.5 text-sm",
-        w.resetsAt == null ? "@2xl:grid-cols-[8rem_minmax(0,1fr)_8rem]" : "@2xl:grid-cols-[8rem_minmax(0,1fr)_8rem_12rem]",
-      )}
+      className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 py-2 text-sm @3xl:grid-cols-[11rem_minmax(0,1fr)_7.5rem_16rem] @4xl:grid-cols-[12rem_minmax(0,1fr)_8rem_21rem] @4xl:gap-x-4"
     >
-      <span className="font-medium wrap-anywhere text-ink">{name}</span>
+      <span className="font-medium wrap-anywhere text-ink">{provider} · {name}</span>
       {expired ? (
-        <div className="col-span-full row-start-2 h-2.5 rounded-full bg-cloud-line @2xl:col-span-2 @2xl:row-auto" />
+        <div className="col-span-full row-start-2 h-2.5 rounded-full bg-cloud-line @3xl:col-auto @3xl:row-auto" />
       ) : (
         <>
           <div
-            className="relative col-span-full row-start-2 h-2.5 rounded-full bg-cloud-line @2xl:col-auto @2xl:row-auto"
+            className="relative col-span-full row-start-2 h-2.5 rounded-full bg-cloud-line @3xl:col-auto @3xl:row-auto"
             title={pace ? t.usage.paceHint : undefined}
             role="meter"
             aria-valuemin={0}
@@ -138,7 +140,7 @@ function Window({ window: w, provider, group }: { window: QuotaWindow; provider:
         </>
       )}
       {w.resetsAt != null && (
-        <time dateTime={new Date(w.resetsAt).toISOString()} className="col-span-full text-right text-xs text-ink-mute @2xl:col-auto">
+        <time dateTime={new Date(w.resetsAt).toISOString()} className="col-span-full text-right text-xs text-ink-mute @3xl:col-auto @3xl:col-start-4 @4xl:whitespace-nowrap">
           {expired ? t.usage.wasReset(relativeTime(w.resetsAt)) : resetText(w.resetsAt, t)}
         </time>
       )}

@@ -486,6 +486,18 @@ async function limitsChecks(page, locale, hidden) {
     await page.evaluate(async (state) => (await import("/src/state/store.ts")).set(state), { theme, chatBackground });
     await page.setViewportSize({ width, height: 900 });
     await page.waitForTimeout(200);
+    // Exercise a mix of dated and undated windows in the same provider.
+    const undated = hidden.length > 0 && width === 1440;
+    if (undated) {
+      await page.evaluate(async () => {
+        const { getState, set } = await import("/src/state/store.ts");
+        const usage = structuredClone(getState().usage);
+        usage.find((u) => u.providerId === "codex").quota.groups[0].windows[0].resetsAt = null;
+        set({ usage });
+      });
+      await screen.locator("article").filter({ has: page.getByRole("heading", { name: "Codex", exact: true }) })
+        .locator("[data-limit]").first().locator("time").waitFor({ state: "detached" });
+    }
     const { names, full, meters } = await list.evaluate((el) => {
       const box = el.getBoundingClientRect();
       const providers = [...el.querySelectorAll("article")];
@@ -493,14 +505,21 @@ async function limitsChecks(page, locale, hidden) {
         const rect = provider.getBoundingClientRect();
         return Math.abs(rect.width - box.width) <= 1 && (!i || rect.top >= providers[i - 1].getBoundingClientRect().bottom);
       });
+      const first = el.querySelector('[role="meter"]')?.getBoundingClientRect();
       const meters = [...el.querySelectorAll("[data-limit]")].map((row) => {
+        const article = row.closest("article");
+        const label = row.firstElementChild.textContent;
+        if (!label.startsWith(article.querySelector("h2").textContent + " · ")) return false;
+        if (article.querySelector("header").getBoundingClientRect().bottom >= row.getBoundingClientRect().top) return false;
         const bar = row.querySelector('[role="meter"]')?.getBoundingClientRect();
         const value = row.querySelector("strong")?.getBoundingClientRect();
         const time = row.querySelector("time");
         if (time && (!time.dateTime || !time.textContent.trim())) return false;
         const reset = time?.getBoundingClientRect();
         if (!bar || !value || row.scrollWidth > row.clientWidth + 1) return false;
-        return box.width < 672
+        if (Math.abs(first.left - bar.left) > 1 || Math.abs(first.right - bar.right) > 1) return false;
+        if (reset && box.width >= 896 && reset.height > parseFloat(getComputedStyle(time).lineHeight) + 1) return false;
+        return box.width < 768
           ? bar.width >= row.clientWidth - 1 && bar.top >= value.bottom && (!reset || reset.top >= bar.bottom)
           : bar.width > 150 && bar.right <= value.left && (!reset || value.right <= reset.left);
       });
