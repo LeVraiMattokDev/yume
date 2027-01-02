@@ -14,7 +14,7 @@ import { useSize } from "./ApprovalCards.tsx";
 import { ARTIFACT_ICON } from "./ArtifactCard.tsx";
 import { openMenuFrom, type MenuEntry } from "./ContextMenu.tsx";
 import { CopyButton } from "./CopyButton.tsx";
-import { Code } from "./FilesTool.tsx";
+import { Code } from "./FileViewer.tsx";
 import {
   IconAlert,
   IconArtifact,

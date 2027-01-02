@@ -6,6 +6,8 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { daemonDataDir } from "./paths.ts";
 
+export const TAURI_ORIGINS = ["tauri://localhost", "http://tauri.localhost", "https://tauri.localhost"] as const;
+
 export interface DaemonConfig {
   host: string;
   port: number;
@@ -83,9 +85,7 @@ export function loadConfig(argv = process.argv.slice(2), env = process.env): Dae
     dbPath: join(dataDir, "yume.sqlite"),
     token,
     allowedOrigins: [
-      "tauri://localhost",
-      "http://tauri.localhost",
-      "https://tauri.localhost",
+      ...TAURI_ORIGINS,
       "http://localhost:1420",
       "http://127.0.0.1:1420",
       ...extraOrigins,

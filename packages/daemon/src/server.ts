@@ -35,7 +35,9 @@ import type { TerminalManager } from "./terminal.ts";
 import { checkDir, type SettingsService } from "./settings.ts";
 import type { ThreadService } from "./threads.ts";
 import { probePage } from "./browser.ts";
-import { listFolder, readPreview } from "./files.ts";
+import { FileStreams } from "./file-stream.ts";
+import { systemFile } from "./file-system.ts";
+import { listFolder, readPreview, type FileRoots } from "./files.ts";
 import { findFiles, invalidateFileIndex } from "./find-files.ts";
 import { serveFrame } from "./frame.ts";
 import { sessionFor } from "./handoff.ts";
@@ -114,14 +116,29 @@ const GATEWAY_MAX_FRAME = 24 * 1024 * 1024;
 /** Connections of the public tunnel that have not signed in yet. */
 const GATEWAY_MAX_WAITING = 16;
 
+function requireOwner(session: Pick<Session, "device">) {
+  if (session.device !== null) throw new RpcError("unauthorized", "Only from the computer");
+}
+
+/** The dispatcher authenticates every RPC. Paired devices may read and preview files,
+ * but only the owner of a local daemon can launch an application. */
+export function fileHandlers(roots: (id: string) => FileRoots, streams: FileStreams, mode: DaemonConfig["mode"]) {
+  type FileRequest = { threadId: string; path: string };
+  return {
+    "files.read": (p: FileRequest) => readPreview(roots(p.threadId).cwd, p.path),
+    "files.view": (p: FileRequest, session: Pick<Session, "device">) => streams.view(session, p.threadId, p.path),
+    "files.system": (p: FileRequest & { action: "open" | "reveal" }, session: Pick<Session, "device">) => {
+      requireOwner(session);
+      if (mode !== "local") throw new RpcError("bad_request", "Files open on the computer running Yume only.");
+      return systemFile(roots(p.threadId), p.path, p.action);
+    },
+  };
+}
+
 export function startServer(deps: ServerDeps): Promise<Server> {
   const { config, store, providers, turns, threads, compare, terminals, mcp, bus, info, settings, usage, bakus, artifacts, looker, t3, devices, tunnel, serveStatus = readServeStatus, heartbeatMs = HEARTBEAT_MS } = deps;
   const pairing = new Pairing();
 
-  /** What gives access to others: from the computer, never from a phone that may be in the wrong hands. */
-  const requireOwner = (session: Session) => {
-    if (session.device) throw new RpcError("unauthorized", "Only from the computer");
-  };
   const pairOptions = { pairing, token: config.token, pairDevice: devices.pair.bind(devices) };
 
   const requireThread = (threadId: string) => {
@@ -135,6 +152,11 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     if (thread.bakuId) throw new RpcError("bad_request", "This is the conversation of a Baku");
     return thread;
   };
+  const fileRoots = (threadId: string) => {
+    const thread = requireThread(threadId);
+    return { cwd: thread.cwd, attachments: join(config.dataDir, "attachments", thread.id) };
+  };
+  const streams = new FileStreams(fileRoots, config);
   const requireProject = (projectId: string) => {
     const project = store.getProject(projectId);
     if (!project) throw new RpcError("not_found", "Project not found");
@@ -375,7 +397,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     "files.openInEditor": (p) => openFolder(p.threadId, openFolderInEditor),
     "files.list": (p) => listFolder(rootOf(p), p.path),
     "files.find": (p) => findFiles(rootOf(p), p.query, p.mode),
-    "files.read": (p) => readPreview(requireThread(p.threadId).cwd, p.path),
+    ...fileHandlers(fileRoots, streams, config.mode),
     // Rooted at the thread's own attachments folder: a name cannot reach another thread or anything else.
     "attachments.read": (p) => readPreview(join(config.dataDir, "attachments", requireThread(p.threadId).id), p.file),
     "browser.probe": (p) => probePage(p.url, { policy: config.mode }),
@@ -572,6 +594,11 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       });
       return;
     }
+    if (path.startsWith("/file/")) {
+      if (overFunnel(req) || !originAllowed(req, config)) res.writeHead(403).end();
+      else void streams.serve(path.slice("/file/".length), req, res);
+      return;
+    }
     if (serveFrame(path, res)) return;
     if (path === PAIR_PATH) {
       if (overFunnel(req) || (req.headers.origin && !originAllowed(req, config))) res.writeHead(403).end();
@@ -729,6 +756,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       clearTimeout(timer);
       clearInterval(heartbeat);
       sessions.delete(session);
+      streams.revoke(session);
       if (session.device && session.authed) devices.left(session.device, !ping);
       for (const bakuId of session.watching) void bakus.watch(bakuId, false).catch((err: unknown) => console.error("[baku]", err));
     });

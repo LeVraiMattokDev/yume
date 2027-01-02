@@ -1,17 +1,17 @@
 import { createContext, isValidElement, memo, useContext, useEffect, useMemo, useState, type MouseEvent, type ReactNode } from "react";
 import ReactMarkdown, { defaultUrlTransform, type Components, type ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { fileType } from "@yume/protocol";
 import { cx } from "@yume/ui";
 import { useT } from "../i18n/index.ts";
-import { isLoopback } from "../lib/browser-url.ts";
 import { fenceClosed } from "../lib/chat-ui.ts";
 import { copyText } from "../lib/clipboard.ts";
 import { openExternal } from "../lib/open-external.ts";
-import { fileIn } from "../lib/paths.ts";
+import { fileIn, fileLink } from "../lib/paths.ts";
 import { isPhone } from "../lib/phone.ts";
 import { soFar } from "../lib/streaming.ts";
 import { useHighlighter } from "../lib/use-highlighter.ts";
-import { call, showFile, showPage, useApp } from "../state/store.ts";
+import { call, getState, selectThread, set, showFile, useApp } from "../state/store.ts";
 import { ChatUi } from "./ChatUi.tsx";
 import { menuPoint, openContextMenu } from "./ContextMenu.tsx";
 import { CopyButton } from "./CopyButton.tsx";
@@ -35,6 +35,7 @@ interface Reply {
   /** Character offset of the rendered markdown chunk within `text`. */
   offset: number;
 }
+const LinkThread = createContext<string | undefined>(undefined);
 const ReplyContext = createContext<Reply | null>(null);
 
 /** Fenced block: code, or an interface to draw when the agent wrote one and the daemon can run it. */
@@ -84,20 +85,38 @@ function CodeBlock({ language, text, streaming = false }: { language?: string; t
   );
 }
 
-/** Links open a file or a page of this machine beside the thread, or leave for the system browser; the webview never navigates away. */
+/** Only project source links can use the active thread's review tools. */
+export function sourceLink(href: string, cwd?: string) {
+  const local = cwd && fileIn(href, cwd);
+  return local && !fileType(local.path) ? local : null;
+}
+
+/** A comparison has no Files panel. Select the contender that owns the link first.
+ * selectThread updates the active thread synchronously before loading messages. */
+export function openSourceLink(threadId: string, href: string) {
+  const state = getState();
+  const comparison = state.comparisons.find((c) => c.id === state.activeComparisonId);
+  if (isPhone() || (state.activeThreadId !== threadId && !comparison?.threadIds.includes(threadId))) return false;
+  const thread = state.threads.find((t) => t.id === threadId && !t.bakuId);
+  const local = sourceLink(href, thread?.cwd);
+  if (!local) return false;
+  if (state.activeThreadId !== threadId) void selectThread(threadId);
+  showFile(threadId, local.path, local.line);
+  return true;
+}
+
+/** Keep local paths out of browser navigation. Remote links only leave the app on click. */
 function Link({ href = "", children }: { href?: string; children?: ReactNode }) {
   const t = useT();
-  const threadId = useContext(ReplyContext)?.threadId;
-  // Only a thread on screen has tools beside it: neither a comparison, a Baku nor a phone does.
-  const cwd = useApp((s) => (threadId === s.activeThreadId && !isPhone() ? s.threads.find((t) => t.id === threadId && !t.bakuId)?.cwd : undefined));
-  const web = /^(https?:|mailto:)/i.test(href);
-  const file = web || !cwd ? null : fileIn(href, cwd);
+  const threadId = useContext(LinkThread);
+  const web = /^(https?:\/\/|mailto:)/i.test(href) && URL.canParse(href);
+  const file = web || !threadId ? null : fileLink(href);
   if (!web && !file) return <span title={href || undefined}>{children}</span>;
   const follow = (e: MouseEvent) => {
     e.preventDefault();
-    if (file) showFile(threadId!, file.path, file.line);
-    else if (cwd && isLoopback(href)) showPage(href);
-    else void openExternal(href).catch(() => {});
+    if (file && threadId) {
+      if (!openSourceLink(threadId, href)) set({ viewer: { threadId, ...file } });
+    } else if (web) void openExternal(href).catch(() => {});
   };
   const place = file?.path ?? href;
   const menu = (e: MouseEvent<HTMLElement>) => {
@@ -108,8 +127,13 @@ function Link({ href = "", children }: { href?: string; children?: ReactNode }) 
     const copy = { id: "copy", label: file ? t.files.copyPath : t.phone.copyAddress, icon: <IconCopy width={16} height={16} />, onSelect: () => void copyText(place) };
     openContextMenu(menuPoint(e), place, [copy], e.currentTarget);
   };
+  if (file) return (
+    <button type="button" className="yume-file-link text-left" title={place} onClick={follow} onContextMenu={menu}>
+      {children}
+    </button>
+  );
   return (
-    <a href={href} title={place} onClick={follow} onAuxClick={(e) => e.button === 1 && follow(e)} onContextMenu={menu}>
+    <a href={href} rel="noopener noreferrer" title={place} onClick={follow} onAuxClick={(e) => e.button === 1 && follow(e)} onContextMenu={menu}>
       {children}
     </a>
   );
@@ -117,7 +141,7 @@ function Link({ href = "", children }: { href?: string; children?: ReactNode }) 
 
 /** An image of the thread's folder shows. The app loads none from the web: its words lead there. */
 function Picture({ src = "", alt }: { src?: string; alt?: string }) {
-  const threadId = useContext(ReplyContext)?.threadId;
+  const threadId = useContext(LinkThread);
   const cwd = useApp((s) => s.threads.find((t) => t.id === threadId)?.cwd);
   const path = cwd && fileIn(src, cwd)?.path;
   const [image, setImage] = useState<string>();
@@ -136,7 +160,7 @@ function Picture({ src = "", alt }: { src?: string; alt?: string }) {
 }
 
 /** Keeps the paths of files, which look like unknown protocols ("C:/a.ts", "a.ts:12"). */
-const urlTransform = (url: string, key: string) => (/^(href|src)$/.test(key) && /^(file:|[a-z]:[\\/%])|^[^:]+\.\w+(:\d+)+$/i.test(url) ? url : defaultUrlTransform(url));
+const urlTransform = (url: string, key: string) => (/^(href|src)$/.test(key) && /^(file:|workspace:|[a-z]:[\\/%])|^[^:]+\.\w+(:\d+)+$/i.test(url) ? url : defaultUrlTransform(url));
 
 const components: Components = {
   a: ({ href, children }) => <Link href={href}>{children}</Link>,
@@ -191,12 +215,15 @@ const rehypePlugins = [rehypeBreaks];
 const growingPlugins = [rehypeBreaks, rehypeCaret];
 
 /** `caret`: someone is writing at the end of this text. */
-export const Markdown = memo(function Markdown({ text, caret = false }: { text: string; caret?: boolean }) {
+export const Markdown = memo(function Markdown({ text, caret = false, threadId }: { text: string; caret?: boolean; threadId?: string }) {
+  const reply = useContext(ReplyContext);
   return (
     <div data-select-root className="yume-prose">
-      <ReactMarkdown remarkPlugins={remarkPlugins} rehypePlugins={caret ? growingPlugins : rehypePlugins} components={components} urlTransform={urlTransform}>
-        {text}
-      </ReactMarkdown>
+      <LinkThread value={threadId ?? reply?.threadId}>
+        <ReactMarkdown remarkPlugins={remarkPlugins} rehypePlugins={caret ? growingPlugins : rehypePlugins} components={components} urlTransform={urlTransform}>
+          {text}
+        </ReactMarkdown>
+      </LinkThread>
     </div>
   );
 });
