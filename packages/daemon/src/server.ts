@@ -35,6 +35,8 @@ import type { TerminalManager } from "./terminal.ts";
 import { checkDir, type SettingsService } from "./settings.ts";
 import type { ThreadService } from "./threads.ts";
 import { probePage } from "./browser.ts";
+import { FileStreams } from "./file-stream.ts";
+import { systemFile } from "./file-system.ts";
 import { listFolder, readPreview } from "./files.ts";
 import { findFiles, invalidateFileIndex } from "./find-files.ts";
 import { serveFrame } from "./frame.ts";
@@ -135,6 +137,11 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     if (thread.bakuId) throw new RpcError("bad_request", "This is the conversation of a Baku");
     return thread;
   };
+  const fileRoots = (threadId: string) => {
+    const thread = requireThread(threadId);
+    return { cwd: thread.cwd, attachments: join(config.dataDir, "attachments", thread.id) };
+  };
+  const streams = new FileStreams(fileRoots);
   const requireProject = (projectId: string) => {
     const project = store.getProject(projectId);
     if (!project) throw new RpcError("not_found", "Project not found");
@@ -375,6 +382,12 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     "files.openInEditor": (p) => openFolder(p.threadId, openFolderInEditor),
     "files.list": (p) => listFolder(rootOf(p), p.path),
     "files.find": (p) => findFiles(rootOf(p), p.query, p.mode),
+    "files.view": (p, session) => streams.view(session, p.threadId, p.path),
+    "files.system": (p, session) => {
+      requireOwner(session);
+      if (config.mode !== "local") throw new RpcError("bad_request", "Files open on the computer running Yume only.");
+      return systemFile(fileRoots(p.threadId), p.path, p.action);
+    },
     "files.read": (p) => readPreview(requireThread(p.threadId).cwd, p.path),
     // Rooted at the thread's own attachments folder: a name cannot reach another thread or anything else.
     "attachments.read": (p) => readPreview(join(config.dataDir, "attachments", requireThread(p.threadId).id), p.file),
@@ -572,6 +585,11 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       });
       return;
     }
+    if (path.startsWith("/file/")) {
+      if (overFunnel(req) || !originAllowed(req, config)) res.writeHead(403).end();
+      else void streams.serve(path.slice("/file/".length), req, res);
+      return;
+    }
     if (serveFrame(path, res)) return;
     if (path === PAIR_PATH) {
       if (overFunnel(req) || (req.headers.origin && !originAllowed(req, config))) res.writeHead(403).end();
@@ -729,6 +747,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
       clearTimeout(timer);
       clearInterval(heartbeat);
       sessions.delete(session);
+      streams.revoke(session);
       if (session.device && session.authed) devices.left(session.device, !ping);
       for (const bakuId of session.watching) void bakus.watch(bakuId, false).catch((err: unknown) => console.error("[baku]", err));
     });

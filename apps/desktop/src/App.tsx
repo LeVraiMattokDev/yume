@@ -6,7 +6,7 @@ import { CommandPalette } from "./components/CommandPalette.tsx";
 import { ContextMenuHost } from "./components/ContextMenu.tsx";
 import { revealConversation } from "./components/Conversation.tsx";
 import { ErrorBoundary } from "./components/ErrorBoundary.tsx";
-import { ImageView } from "./components/ImageView.tsx";
+import { FileViewer } from "./components/FileViewer.tsx";
 import { Moon } from "./components/Moon.tsx";
 import { DesktopSidebar, holdThreadNumbers, threadByNumber, threadsOnScreen } from "./components/Sidebar.tsx";
 import { Sky } from "./components/Sky.tsx";
@@ -33,7 +33,7 @@ import { archiveOnScreen } from "./state/archive.ts";
 import { useArtifacts, useArtifactSync } from "./state/artifacts.ts";
 import { getBakus, useBakus, useBakuSync } from "./state/bakus.ts";
 import { stopComparison } from "./state/compare.ts";
-import { attempt, boot, checkConnection, flushDrafts, getState, interrupt, isHere, openDen, openScreen, openTool, selectComparison, selectThread, startNewThread, togglePanel, useApp, wakeConnection, type Tool } from "./state/store.ts";
+import { attempt, boot, checkConnection, flushDrafts, getState, interrupt, isHere, openDen, openScreen, openTool, selectComparison, selectThread, set, startNewThread, togglePanel, useApp, wakeConnection, type Tool } from "./state/store.ts";
 
 const panels = {
   mcp: () => import("./components/McpScreen.tsx"),
@@ -125,7 +125,7 @@ export function App() {
   const chatBackground = useApp((s) => s.chatBackground);
   const screen = useLingering(useApp((s) => s.screen));
   const mcp = usePresence(mcpOpen);
-  const image = useLingering(useApp((s) => s.image));
+  const viewer = useLingering(useApp((s) => s.viewer));
   const thread = useApp((s) => (s.activeThreadId ? s.threads.find((t) => t.id === s.activeThreadId) : undefined));
   const comparison = useApp((s) => s.comparisons.find((c) => c.id === s.activeComparisonId));
   const den = useApp((s) => s.den);
@@ -411,9 +411,9 @@ export function App() {
           <ShortcutsOverlay onClose={() => setShortcutsOpen(false)} />
         </Suspense>
       )}
-      {image.value && (
-        <PanelClosing.Provider value={image.closing}>
-          <ImageView {...image.value} />
+      {viewer.value && (
+        <PanelClosing.Provider value={viewer.closing}>
+          <FileViewer file={viewer.value} onClose={() => set({ viewer: null })} />
         </PanelClosing.Provider>
       )}
       <ContextMenuHost />
@@ -421,7 +421,7 @@ export function App() {
       <AppShotHost />
       {bootState === "ready" && <ApprovalCards place="window" />}
       <StarInvite
-        blocked={bootState !== "ready" || Boolean(screen.value || mcp.mounted || maker.value || connectOpen || shortcutsOpen || image.value || covered)}
+        blocked={bootState !== "ready" || Boolean(screen.value || mcp.mounted || maker.value || connectOpen || shortcutsOpen || viewer.value || covered)}
       />
       <Notice />
       <UpdateOverlay />

@@ -211,15 +211,17 @@ const LINE = 75;
 const isLong = (text: string) => text.split("\n").reduce((lines, line) => lines + (Math.ceil(line.length / LINE) || 1), 0) > LONG_LINES;
 
 /** The user's words. A log or a file pasted there would push the replies screens apart: it opens on demand. */
-function UserText({ text }: { text: string }) {
+function UserText({ text, threadId }: { text: string; threadId: string }) {
   const t = useT();
   const long = useMemo(() => isLong(text), [text]);
+  // Keep plain pasted text literal. Only opt into Markdown when it contains link syntax.
+  const links = /\]\s*(?:\(|\[)|^ {0,3}\[.+\]:|<https?:\/\//im.test(text);
   const [open, setOpen] = useState(false);
   return (
     <>
-      <p data-folded={(long && !open) || undefined} className="text-pretty whitespace-pre-wrap [overflow-wrap:anywhere] data-folded:line-clamp-12">
-        {text}
-      </p>
+      <div data-folded={(long && !open) || undefined} className="text-pretty whitespace-pre-wrap [overflow-wrap:anywhere] data-folded:line-clamp-12">
+        {links ? <RichText text={text} threadId={threadId} /> : text}
+      </div>
       {long && (
         <button
           type="button"
@@ -285,7 +287,7 @@ function UserMessage({ message, rewind }: { message: Message; rewind?: RewindOpt
               {t.chatUi.answer}
             </p>
           )}
-          {text && <UserText text={text} />}
+          {text && <UserText text={text} threadId={message.threadId} />}
           {files.length > 0 && (
             <ul className={cx("flex flex-wrap items-end gap-1.5", text && "mt-2")}>
               {files.map((f, i) => (

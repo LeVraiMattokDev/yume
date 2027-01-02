@@ -10,3 +10,4 @@ export * from "./pairing.ts";
 export * from "./proof.ts";
 export * from "./rpc.ts";
 export * from "./text.ts";
+export * from "./file-view.ts";

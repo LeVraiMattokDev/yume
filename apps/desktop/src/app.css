@@ -167,13 +167,14 @@ body {
 .yume-prose strong {
   font-weight: 600;
 }
-.yume-prose a {
+.yume-prose :is(a, .yume-file-link) {
+  cursor: pointer;
   color: var(--color-sky-ink);
   text-decoration: underline;
   text-decoration-color: color-mix(in srgb, var(--color-sky-ink) 35%, transparent);
   text-underline-offset: 3px;
 }
-.yume-prose a:hover {
+.yume-prose :is(a, .yume-file-link):hover {
   text-decoration-color: currentColor;
 }
 .yume-prose :is(ul, ol) {

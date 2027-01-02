@@ -24,6 +24,7 @@ const TEXT = new Set([".html", ".js", ".css", ".webmanifest", ".svg"]);
 const POLICY = [
   "default-src 'self'",
   "img-src 'self' data: blob:",
+  "media-src 'self'",
   "style-src 'self' 'unsafe-inline'",
   "font-src 'self' data:",
   "connect-src 'self' ws://127.0.0.1:* ws://localhost:* wss:",

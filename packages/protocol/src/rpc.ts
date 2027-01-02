@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { FileView } from "./file-view.ts";
 import { ARTIFACT_TITLE_MAX, DESIGN_KINDS, type Artifact, type ArtifactVersion, type ArtifactVersionInfo, type DesignKind } from "./artifacts.ts";
 import { BAKU_COATS, BAKU_MARKS, ROUTINE_MIN_MINUTES } from "./baku.ts";
 import type { Baku, BakuAllowed, BakuNote, BakuRoutine, BakuState } from "./baku.ts";
@@ -271,6 +272,8 @@ export const rpcParamSchemas = {
   "files.list": z.object({ ...root, path: z.string().max(4096) }),
   /** Files and folders for @ mentions, or just files with fuzzy matching in Quick Open. */
   "files.find": z.object({ ...root, query: z.string().min(1).max(4096), mode: z.literal("open").optional() }),
+  "files.view": z.object({ threadId: id, path: z.string().min(1).max(4096) }),
+  "files.system": z.object({ threadId: id, path: z.string().min(1).max(4096), action: z.enum(["open", "reveal"]) }),
   "files.read": z.object({ threadId: id, path: z.string().min(1).max(4096) }),
   /** A file sent with a message of the thread, by its name in the thread's attachments folder (images come back as a data URL). */
   "attachments.read": z.object({ threadId: id, file: z.string().min(1).max(255) }),
@@ -534,6 +537,8 @@ export interface RpcResults {
   "files.openInEditor": { ok: true };
   "files.list": FileListing;
   "files.find": FileEntry[];
+  "files.view": FileView;
+  "files.system": { ok: true };
   "files.read": FilePreview;
   "attachments.read": FilePreview;
   "browser.probe": PageProbe;

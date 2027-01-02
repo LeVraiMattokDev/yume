@@ -1,7 +1,7 @@
 import { type BigIntStats, constants, type Dirent, existsSync } from "node:fs";
 import { type FileHandle, lstat, open, opendir, readlink, realpath, stat } from "node:fs/promises";
-import { extname, isAbsolute, relative, resolve, sep } from "node:path";
-import type { FileEntry, FileListing, FilePreview } from "@yume/protocol";
+import { isAbsolute, relative, resolve, sep } from "node:path";
+import { fileType, type FileEntry, type FileListing, type FilePreview } from "@yume/protocol";
 import { RpcError } from "./errors.ts";
 
 /** Text shown at most (the start of longer files). */
@@ -15,20 +15,10 @@ const SNIFF_BYTES = 8000;
 /** Tries when a file changes between resolving its path and opening it. */
 const ATTEMPTS = 3;
 
-const IMAGES: Record<string, string> = {
-  png: "image/png",
-  jpg: "image/jpeg",
-  jpeg: "image/jpeg",
-  gif: "image/gif",
-  webp: "image/webp",
-  avif: "image/avif",
-  bmp: "image/bmp",
-  ico: "image/x-icon",
-  svg: "image/svg+xml",
-};
-
-/** MIME type of an image, by the extension of its name. */
-export const imageType = (path: string): string | undefined => IMAGES[extname(path).slice(1).toLowerCase()];
+export function imageType(path: string): string | undefined {
+  const type = fileType(path);
+  return type?.kind === "image" ? type.mime : undefined;
+}
 
 /** Folders never listed: Git's own data. */
 const HIDDEN = new Set([".git"]);
@@ -196,12 +186,52 @@ export async function readPreview(root: string, rel: string): Promise<FilePrevie
         const bytes = await readStart(handle, size);
         return { path, size, kind: "image", dataUrl: `data:${image};base64,${bytes.toString("base64")}` };
       }
-      const bytes = await readStart(handle, Math.min(size, MAX_TEXT_BYTES));
-      if (isBinary(bytes)) return { path, size, kind: "binary" };
-      // A cut in the middle of a UTF-8 character is dropped, not shown as a broken glyph.
-      const content = new TextDecoder("utf-8", { fatal: false }).decode(size > MAX_TEXT_BYTES ? trimPartialChar(bytes) : bytes);
-      return { path, size, kind: "text", content, truncated: size > MAX_TEXT_BYTES };
+      return textPreview(handle, path, size);
     });
+  });
+}
+
+export async function textPreview(handle: FileHandle, path: string, size: number) {
+  const bytes = await readStart(handle, Math.min(size, MAX_TEXT_BYTES));
+  if (isBinary(bytes)) return { path, size, kind: "binary" as const };
+  // A cut in the middle of a UTF-8 character is dropped, not shown as a broken glyph.
+  const content = new TextDecoder("utf-8", { fatal: false }).decode(size > MAX_TEXT_BYTES ? trimPartialChar(bytes) : bytes);
+  return { path, size, kind: "text" as const, content, truncated: size > MAX_TEXT_BYTES };
+}
+
+export interface FileRoots {
+  cwd: string;
+  attachments: string;
+}
+
+/** Raw paths from the explorer stay literal. File URLs are decoded once, before checking segments. */
+export async function locateView({ cwd, attachments }: FileRoots, path: string): Promise<Located> {
+  if (/^file:/i.test(path)) {
+    if (!/^file:\/\/(localhost)?\//i.test(path)) throw outside();
+    try {
+      path = decodeURIComponent(path.replace(/^file:\/\/(localhost)?/i, "").split(/[?#]/)[0]!);
+    } catch {
+      throw outside();
+    }
+  }
+  if (sep === "\\") path = path.replace(/^\/(?=[a-z]:\/)/i, "");
+  if (path.split(/[/\\]/).includes("..") || /^[/\\]{2}/.test(path)) throw outside();
+  if (!isAbsolute(path)) return locate(cwd, path);
+  for (const root of [cwd, attachments]) {
+    // A replaced attachments directory must not redefine this thread's allowed root.
+    if (root === attachments && !(await lstat(root).catch(() => null))?.isDirectory()) continue;
+    if (inside(root, path)) return locate(root, relative(root, path));
+    const base = await realpath(root).catch(() => null);
+    if (base && inside(base, path)) return locate(base, relative(base, path));
+  }
+  throw outside();
+}
+
+export function withView<T>(roots: FileRoots, path: string, use: (at: Located, handle: FileHandle, size: number) => Promise<T>) {
+  return retry(async () => {
+    const at = await locateView(roots, path);
+    if (!(await stat(at.real).catch(changed)).isFile()) throw notRegular();
+    return withFile(at.base, at.real, (handle, size) => use(at, handle, size));
   });
 }
 
