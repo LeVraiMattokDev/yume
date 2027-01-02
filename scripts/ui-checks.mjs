@@ -2142,6 +2142,89 @@ async function commitChecks(page) {
   await context.close();
 }
 
+async function checkSkyHeader(sheet, tag) {
+  const { flush, square, overflow } = await sheet.evaluate((el) => {
+    const main = el.closest("main");
+    const header = el.querySelector(":scope > header");
+    const panel = main.getBoundingClientRect();
+    const rect = header.getBoundingClientRect();
+    const scroll = el.querySelector(".chat-messages").parentElement;
+    return {
+      flush: Math.abs(rect.top) < 0.5 && Math.abs(rect.left - panel.left) < 0.5 && Math.abs(rect.width - panel.width) < 0.5,
+      square: [el, header].every((node) => {
+        const style = getComputedStyle(node);
+        return parseFloat(style.borderTopLeftRadius) === 0 && parseFloat(style.borderTopRightRadius) === 0;
+      }),
+      overflow: [document.documentElement, document.body, main, el, scroll].some((node) => node.scrollWidth > node.clientWidth),
+    };
+  });
+  check(flush && square, `${tag}: sky header must be square and span the panel at the top of the screen`);
+  check(!overflow, `${tag}: horizontal overflow in the sky conversation`);
+}
+
+// Exercise both kinds of neighbours with real touch actions and a nested code scroller.
+{
+  const { context, page } = await open("en", null, {
+    viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion: "reduce",
+  });
+  await page.getByRole("navigation").getByRole("button", { name: /^xterm\.js terminal panel/ }).first().tap();
+  const sheet = page.locator(".conversation-sheet");
+  await sheet.locator(".chat-messages > [data-message]").nth(1).waitFor();
+  await page.evaluate(async () => {
+    const { getState, set } = await import("/src/state/store.ts");
+    const { activeThreadId: id, messages } = getState();
+    const [user, reply] = messages[id];
+    const next = { ...reply, id: "sky-follow-up", parts: [{ kind: "text", text: "~~~js\nconst n = 1;\n~~~" }] };
+    set({ messages: { ...messages, [id]: [user, reply, next] }, chatBackground: "solid" });
+  });
+  await sheet.locator('[data-message="sky-follow-up"] pre.yume-scroll').waitFor();
+  for (const [width, height, top, side, bottom] of [[390, 844, 47, 0, 34], [844, 390, 0, 47, 21]]) {
+    const tag = `phone sky at ${width}px`;
+    await page.setViewportSize({ width, height });
+    await page.evaluate(({ top, side, bottom }) => {
+      for (const [edge, value] of Object.entries({ top, left: side, right: side, bottom })) {
+        document.documentElement.style.setProperty(`--safe-${edge}`, `${value}px`);
+      }
+    }, { top, side, bottom });
+    const layout = async (chatBackground) => {
+      await page.evaluate(async (chatBackground) => (await import("/src/state/store.ts")).set({ chatBackground }), chatBackground);
+      await page.locator(`[data-chat-background="${chatBackground}"] .conversation-sheet`).waitFor();
+      return sheet.evaluate((el) => {
+        const box = (selector) => {
+          const { left, width } = el.querySelector(selector).getBoundingClientRect();
+          return [left, width];
+        };
+        return {
+          composer: box(".thread-footer [data-popover-edge]"),
+          message: box(".chat-messages > [data-message]"),
+          code: getComputedStyle(el.querySelector('[data-message="sky-follow-up"] pre.yume-scroll')).padding,
+        };
+      });
+    };
+    const solid = await layout("solid");
+    const sky = await layout("sky");
+    check(JSON.stringify(sky) === JSON.stringify(solid), `${tag}: composer, message or code padding shifted from Solid`);
+    await checkSkyHeader(sheet, tag);
+    check(await sheet.evaluate((el, { top, side }) => {
+      const header = el.querySelector(":scope > header");
+      return [...header.children].every((child) => {
+        const rect = child.getBoundingClientRect();
+        return rect.top >= top && rect.left >= side && rect.right <= innerWidth - side;
+      });
+    }, { top, side }), `${tag}: header controls under a cutout`);
+    const gaps = await sheet.evaluate((el) => {
+      const [user, first, next] = el.querySelectorAll(".chat-messages > [data-message]");
+      const actions = user.querySelector(".message-actions").getBoundingClientRect();
+      const bubbleTop = (row) => row.getBoundingClientRect().top + parseFloat(getComputedStyle(row, "::before").top);
+      const firstBottom = first.getBoundingClientRect().bottom - parseFloat(getComputedStyle(first, "::before").bottom);
+      return [bubbleTop(first) - actions.bottom, bubbleTop(next) - firstBottom];
+    });
+    check(gaps[0] >= 0, `${tag}: gap after touch actions is ${gaps[0]}px`);
+    check(gaps[1] >= 0, `${tag}: gap between replies is ${gaps[1]}px`);
+  }
+  await context.close();
+}
+
 // The sheet changes under Settings, while replies keep their original paper.
 {
   const { context, page } = await open("en");
@@ -2150,11 +2233,16 @@ async function commitChecks(page) {
   const reply = sheet.locator(".chat-messages > [data-message]").nth(1);
   const background = (item) => item.evaluate((el) => getComputedStyle(el).backgroundColor);
   const paper = await background(sheet);
+  const composer = sheet.locator(".thread-footer [data-popover-edge]");
+  const solidComposer = await composer.boundingBox();
   const header = sheet.locator(":scope > header");
   await reply.waitFor();
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByRole("tab", { name: "Appearance" }).click();
   await page.getByRole("radio", { name: "Theme sky" }).click();
+  const skyComposer = await composer.boundingBox();
+  check(Math.abs(skyComposer.x - solidComposer.x) < 0.5 && Math.abs(skyComposer.width - solidComposer.width) < 0.5,
+    "The sky composer moved relative to Solid");
   check(await background(sheet) !== paper, "The chat did not reveal the sky");
   check(await sheet.evaluate((el) => getComputedStyle(el).boxShadow === "none"), "The sky has a sheet shadow");
   check(await sheet.locator(".thread-footer").evaluate((footer) => {
@@ -2180,17 +2268,31 @@ async function commitChecks(page) {
     const solid = await background(rail);
     await page.getByRole("radio", { name: "Theme sky" }).click();
     const veil = await background(rail);
+    await checkSkyHeader(sheet, theme);
     check(veil.startsWith("rgba(") && veil !== "rgba(0, 0, 0, 0)" && await background(header) === veil, `${theme}: mismatched sky veils`);
     check(await sheet.evaluate((el) => {
       const main = el.closest("main");
       const strip = getComputedStyle(main, "::before");
-      return strip.content === "none" && parseFloat(getComputedStyle(el).borderTopLeftRadius) === 0 &&
+      return strip.content === "none" &&
         getComputedStyle(el).backgroundColor === "rgba(0, 0, 0, 0)" &&
         getComputedStyle(main.parentElement, "::before").maskImage === "none";
-    }), `${theme}: keep sky clear around the sheet, whose header is square and flush`);
+    }), `${theme}: keep sky clear around the sheet`);
     await page.getByRole("radio", { name: "Solid color" }).click();
     check(solid.startsWith("rgb(") && await background(rail) === solid && await background(header) === await background(sheet), `${theme}: solid surfaces were not restored`);
   }
+  await page.evaluate(async () => {
+    const { set, togglePanel } = await import("/src/state/store.ts");
+    set({ chatBackground: "sky" });
+    togglePanel("tools", true);
+  });
+  const tools = page.locator(".clairiere > main + div");
+  await tools.locator(":scope > [role=separator]").waitFor();
+  const gutter = await tools.evaluate((panel) => {
+    const main = panel.previousElementSibling;
+    const header = main.querySelector(".conversation-sheet > header");
+    return panel.getBoundingClientRect().left - header.getBoundingClientRect().right - parseFloat(getComputedStyle(main).paddingRight);
+  });
+  check(Math.abs(gutter) < 0.5, "The sky header must leave the Tools gutter clear");
   await context.close();
 }
 
