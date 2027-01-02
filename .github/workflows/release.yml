@@ -1,8 +1,8 @@
 name: Release
 
-# Tag v* on main: builds the signed Windows installer and publishes a draft GitHub release
-# with latest.json for the in-app updater. Pull requests touching the shell: test build with a
-# throwaway key, installer uploaded as a workflow artifact. See docs/RELEASING.md.
+# Tag v* on main: builds the signed Windows installer and Linux AppImage, and publishes them in a
+# draft GitHub release with latest.json for the in-app updater. Pull requests touching the shell:
+# test build with a throwaway key, packages uploaded as workflow artifacts. See docs/RELEASING.md.
 on:
   push:
     tags: ["v*"]
@@ -13,6 +13,7 @@ on:
       - "packages/daemon/scripts/bundle.mjs"
       - "scripts/updater-config.mjs"
       - "scripts/fix-latest-json.mjs"
+      - "scripts/stable-manifest.mjs"
       - ".github/workflows/release.yml"
   workflow_dispatch:
 
@@ -21,12 +22,23 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  windows:
-    name: Windows installer
-    runs-on: windows-latest
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: Windows
+            bundle: nsis
+            pattern: "*-setup.exe"
+          - os: ubuntu-24.04
+            platform: Linux
+            bundle: appimage
+            pattern: "*.AppImage"
+    runs-on: ${{ matrix.os }}
     env:
       RELEASE: ${{ github.ref_type == 'tag' }}
       # Dictation builds whisper.cpp. Left alone, it tunes itself for the runner (AVX-512) and
@@ -36,27 +48,35 @@ jobs:
       GGML_AVX2: "ON"
       GGML_FMA: "ON"
       GGML_F16C: "ON"
+      YUME_BUNDLE_NODE: "1"
     steps:
       - uses: actions/checkout@v7
-
+        with:
+          persist-credentials: false
       - uses: pnpm/action-setup@v6
-
       - uses: actions/setup-node@v7
         with:
           node-version: 26
           cache: pnpm
-
       - uses: dtolnay/rust-toolchain@stable
-
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: apps/desktop/src-tauri -> target
           # whisper-rs-sys does not rebuild when GGML_* change: a new key drops the cached build.
+          # The action adds the system and the job to the key: Windows and Linux never share a cache.
           key: ggml-avx2
+      - name: Install system libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev librsvg2-dev libclang-dev cmake \
+            libgtk-3-dev libayatana-appindicator3-dev patchelf \
+            libxdo-dev libssl-dev
 
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
+      # The pnpm cache is shared with jobs on a newer Ubuntu: a node-pty compiled there needs its glibc
+      # and does not load on this one. Compile the native modules here instead.
+      - run: pnpm install --frozen-lockfile --config.side-effects-cache=false
       - name: Check tag matches app version
         if: env.RELEASE == 'true'
         shell: bash
@@ -95,35 +115,57 @@ jobs:
           UPDATER_ENDPOINT="https://github.com/${{ github.repository }}/releases/download/test-build/latest.json" \
             node scripts/updater-config.mjs
 
-      - uses: tauri-apps/tauri-action@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          YUME_BUNDLE_NODE: "1"
+      - name: Build and sign
+        run: pnpm tauri build --config src-tauri/tauri.updater.conf.json --bundles ${{ matrix.bundle }}
+      # Without node-pty the daemon still starts, with basic terminals only: nothing else would fail.
+      - name: Check that the bundled native modules load
+        if: runner.os == 'Linux'
+        working-directory: packages/daemon/dist
+        run: |
+          ./node -e 'new (require("better-sqlite3"))(":memory:").close(); require("node-pty").spawn("/bin/true", [], {})'
+      - uses: actions/upload-artifact@v7
         with:
-          projectPath: apps/desktop
-          tauriScript: pnpm tauri
-          args: --config src-tauri/tauri.updater.conf.json --bundles nsis
-          tagName: ${{ env.RELEASE == 'true' && 'v__VERSION__' || '' }}
-          releaseName: ${{ env.RELEASE == 'true' && 'Yume v__VERSION__' || '' }}
-          releaseBody: ${{ env.RELEASE == 'true' && 'Download the setup.exe below. Installed apps update themselves.' || '' }}
-          releaseDraft: true
-          updaterJsonPreferNsis: true
-          uploadWorkflowArtifacts: ${{ env.RELEASE != 'true' }}
+          name: Yume-Stable-${{ matrix.platform }}-x64
+          path: |
+            apps/desktop/src-tauri/target/release/bundle/${{ matrix.bundle }}/${{ matrix.pattern }}
+            apps/desktop/src-tauri/target/release/bundle/${{ matrix.bundle }}/${{ matrix.pattern }}.sig
+          if-no-files-found: error
+          retention-days: 7
 
-      # tauri-action writes latest.json while the release is a draft: its URLs are API asset
-      # addresses that installed apps cannot download. Point each platform at the public file
-      # of the tag (https://github.com/OWNER/REPO/releases/download/vX.Y.Z/<setup.exe>).
-      - name: Point latest.json at the release files
-        if: env.RELEASE == 'true'
-        shell: bash
+  manifest:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: Yume-Stable-*-x64
+          merge-multiple: true
+          path: installers
+      # Installed apps cannot download the addresses of a draft. Point each platform at the public file
+      # of the tag (https://github.com/OWNER/REPO/releases/download/vX.Y.Z/<installer>), which works
+      # once the release is published. Pull requests run this too, without uploading anything.
+      - name: Validate both signed installers and generate the update manifest
+        run: node scripts/stable-manifest.mjs installers > latest.json
+      - name: Upload installers and manifest to the draft
+        if: github.ref_type == 'tag'
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          dir="$RUNNER_TEMP/latest-json"
-          mkdir -p "$dir/fixed"
-          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --pattern latest.json --dir "$dir" --clobber
-          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json assets > "$dir/assets.json"
-          node scripts/fix-latest-json.mjs "$dir/latest.json" "$dir/assets.json" "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME" > "$dir/fixed/latest.json"
-          gh release upload "$GITHUB_REF_NAME" "$dir/fixed/latest.json" --repo "$GITHUB_REPOSITORY" --clobber
-          cat "$dir/fixed/latest.json"
+          if gh release view "$GITHUB_REF_NAME" --json isDraft > release.json; then
+            jq -e '.isDraft == true' release.json
+          else
+            gh release create "$GITHUB_REF_NAME" --verify-tag --draft --title "Yume $GITHUB_REF_NAME" \
+              --notes "Download the Windows installer or the Linux x86_64 AppImage. Make the AppImage executable before launching it."
+          fi
+          gh release upload "$GITHUB_REF_NAME" installers/* --clobber
+          gh release upload "$GITHUB_REF_NAME" latest.json --clobber

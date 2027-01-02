@@ -1,12 +1,11 @@
 # Releasing
 
-Releases are built by [`.github/workflows/release.yml`](../.github/workflows/release.yml) on a Windows runner. A tag `vX.Y.Z` produces a draft GitHub release with:
+The [Release workflow](../.github/workflows/release.yml) builds Windows x64 and Linux x86_64 in parallel. A tag `vX.Y.Z` produces a draft with both installers, their detached signatures and a shared `latest.json`. Both bundles include the daemon and Node.
 
-- `Yume_X.Y.Z_x64-setup.exe`: the NSIS installer, with the daemon and its own Node bundled;
-- `Yume_X.Y.Z_x64-setup.exe.sig`: the update signature;
-- `latest.json`: read by installed apps to find updates.
+- Windows uses the NSIS installer `Yume_X.Y.Z_x64-setup.exe`.
+- Linux uses `Yume_X.Y.Z_amd64.AppImage`. Keep the executable in a writable directory so it can update itself.
 
-tauri-action writes `latest.json` while the release is still a draft, so its download URLs are GitHub API asset addresses that installed apps cannot use. The next workflow step, [`scripts/fix-latest-json.mjs`](../scripts/fix-latest-json.mjs), rewrites each platform URL to the public file of the tag (`https://github.com/LeVraiMattokDev/yume/releases/download/vX.Y.Z/Yume_X.Y.Z_x64-setup.exe`, the NSIS installer that was signed) and replaces `latest.json` on the draft. The file a signature names must be the one the URL leads to: a signature for the x64 setup with only an ARM64 setup in the release, or a URL to another file, stops the workflow instead of publishing a wrong update. The exact file name wins; a name GitHub renamed on upload (a space becomes a dot) is accepted only when a single file matches it, never guessed between two. These URLs work as soon as the release is published. Tests: `pnpm test:scripts`.
+The [manifest generator](../scripts/stable-manifest.mjs) checks both versions and signatures using [the release URL validator](../scripts/fix-latest-json.mjs). Each installer has a generic platform key and a bundle-specific key. Missing or ambiguous installers stop the workflow before it creates the draft. Run `pnpm test:scripts` to test the manifest.
 
 Installed apps read `https://github.com/LeVraiMattokDev/yume/releases/latest/download/latest.json`. Drafts and prereleases are not "latest", so nothing reaches users until the release is published.
 
@@ -79,7 +78,7 @@ The workflow fails early if the tag does not match the app version or if the sig
 
 ## Test builds
 
-Pull requests that touch the desktop shell, the daemon bundle or the release workflow build the installer too, signed with a throwaway key. The `.exe` is attached to the workflow run as an artifact. These builds never find updates.
+Pull requests that touch the desktop shell, the daemon bundle or the release workflow build both installers with temporary keys and exercise the same manifest generator. The workflow attaches the installers and signatures as artifacts. These builds never find updates.
 
 ## Notes
 

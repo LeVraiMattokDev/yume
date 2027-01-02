@@ -2,6 +2,7 @@
 import { once } from "node:events";
 import { createServer } from "node:net";
 import type { DaemonInfo } from "@yume/protocol";
+import { cleanAppImageEnv } from "./appimage-env.ts";
 import { ArtifactService } from "./artifacts.ts";
 import { BakuService } from "./baku/service.ts";
 import { BakuStore } from "./baku/store.ts";
@@ -32,6 +33,8 @@ import { UsageService } from "./usage.ts";
 import { VERSION } from "./version.ts";
 
 async function main() {
+  // Before anything starts a program: they all inherit this environment.
+  cleanAppImageEnv();
   // Before any CLI lookup: the desktop app may start the daemon with a partial PATH.
   augmentPathLocal();
   // Read the Windows registry PATH concurrently with port check, database open, and server startup.
