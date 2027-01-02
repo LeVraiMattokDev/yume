@@ -49,7 +49,7 @@ Everything Yume does, in detail. The [README](../README.md) has the short versio
 - **Usage.** The gauge at the bottom of the sidebar opens a full screen: what you spent per day and per agent, in cost or tokens, over a day, a week, a month, three months or all time, then the detail per model and per day. The cost is what the agent reports, or an estimate at the public API prices (Claude, OpenAI, Gemini, dated); models without a known price say so instead of guessing.
 - **Limits.** What each agent really reports: Codex and Antigravity 5 hour and weekly limits (free reads), Claude Code limits seen during turns or on demand, Mistral Vibe weekly and monthly limits after each reply or on demand, and whether you are ahead of them. Gemini CLI and Cursor Agent expose no quota, so Yume shows **Unavailable** and the tokens it counted itself.
 - **Coming from T3 Code.** **Import**, in Settings, brings your threads in, with their projects, commands, edits and attachments. Claude Code and Codex threads resume their own session; the others are given the conversation. T3 Code's files are only read, and importing again only adds what is new.
-- **Settings.** One pane per subject: language, sky and chats folder; the agents you use and what a new thread starts with; saved prompts; shortcuts; connection, MCP servers and phone; updates.
+- **Settings.** In General, choose your language and chats folder. In [Appearance](screenshots/75-appearance.webp), choose a theme and chat background or turn on the Moon phase widget. Other panes cover agents and new thread defaults, saved prompts, shortcuts, connections, MCP servers, phone pairing and updates.
 - **Four languages.** English (default), French, German and Spanish. One typed file per language; a missing key fails the build.
 - **What's new.** After every update (installer or in-app updater), a small popup lists what changed, even before the daemon answers. It counts as seen once dismissed. It can be reopened from Settings.
 - **Five themes.** **Blue Sky** (default), **Sunrise**, **Sunset**, **Dusk** and **Mist**, picked in Settings > Appearance. Choose Solid color for the usual chat background or Theme sky to see the New thread painting behind your messages. The logo always keeps its original blue.
@@ -90,7 +90,9 @@ When the terminal has focus, use `Ctrl+Shift+A` (`Cmd+A` on Mac) to select its o
 | ![MCP servers](screenshots/04-mcp.webp) | ![Agent picker](screenshots/05-agent-picker.webp) |
 | ![Approval card](screenshots/06-approval.webp) | ![Live streaming](screenshots/07-streaming.webp) |
 | ![Dusk sky](screenshots/08-dusk.webp) | ![Daemon unreachable screen](screenshots/09-connect.webp) |
-| ![Sunrise sky, the logo stays blue](screenshots/11-sunrise.webp) | ![Settings](screenshots/17-settings.webp) |
+| ![Sunrise sky, the logo stays blue](screenshots/11-sunrise.webp) | ![General settings](screenshots/17-settings.webp) |
+| ![Blue Sky chat with a solid background](screenshots/74-chat-solid-day.webp) | ![The same chat with the Blue Sky painting](screenshots/76-chat-sky-day.webp) |
+| ![Dusk chat with a solid background](screenshots/74-chat-solid-dusk.webp) | ![The same chat with the Dusk painting](screenshots/76-chat-sky-dusk.webp) |
 | ![Sunset sky](screenshots/13-sunset.webp) | ![Mist sky](screenshots/14-mist.webp) |
 | ![Queued messages during a turn](screenshots/15-queue.webp) | ![Remote MCP connection recipes](screenshots/16-mcp-remote.webp) |
 | ![Settings in French](screenshots/18-language.webp) | ![New thread without a project](screenshots/19-no-project.webp) |
