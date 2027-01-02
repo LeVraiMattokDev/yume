@@ -143,7 +143,7 @@ export type MessageRole = "user" | "assistant" | "system";
 /** Tool call family, used to pick the right activity block in the UI. */
 export type ToolCategory = "command" | "read" | "edit" | "search" | "web" | "mcp" | "agent" | "plan" | "other";
 
-export type ToolImage = { kind: "project" | "attachment"; path: string } | { kind: "remote"; url: string } | { kind: "unavailable" };
+export type ToolImage = { kind: "project" | "attachment" | "external"; path: string } | { kind: "remote"; url: string } | { kind: "unavailable" };
 
 export type MessagePart =
   | { kind: "text"; text: string }

@@ -86,8 +86,9 @@ export class MockProvider implements ProviderAdapter {
           await wait(speed + Math.random() * speed);
         }
       };
-      if (ctx.prompt.trim() === "Inspect the Yume home screenshot") {
-        const path = "docs/screenshots/01-home.webp";
+      const temporary = /^Inspect the temporary screenshot at (.+[/\\]yume-review-crops-\w+[/\\]home\.webp)$/.exec(ctx.prompt.trim());
+      if (temporary || ctx.prompt.trim() === "Inspect the Yume home screenshot") {
+        const path = temporary?.[1] ?? "docs/screenshots/01-home.webp";
         ctx.emit({ type: "tool.start", toolId: ctx.turnId, name: "image_view", title: `Image · ${path}`, category: "read", input: { path } });
         await wait(320);
         ctx.emit({ type: "tool.end", toolId: ctx.turnId });
