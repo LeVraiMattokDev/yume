@@ -1,5 +1,5 @@
 import { StreamingMark, cx } from "@yume/ui";
-import type { ProviderUsage, QuotaWindow } from "@yume/protocol";
+import type { ProviderUsage, QuotaGroup, QuotaWindow } from "@yume/protocol";
 import { getLocale, useT, type Messages } from "../../i18n/index.ts";
 import { formatCount, formatTokens, relativeTime } from "../../lib/format.ts";
 import { limitsOrder, localText, noLimitsText, quotaPace } from "../../lib/usage.ts";
@@ -7,13 +7,10 @@ import { attempt, loadUsage, useApp } from "../../state/store.ts";
 import { SoftButton } from "../Modal.tsx";
 import { AgentMark } from "../AgentMark.tsx";
 
-/** Past this, a card says how old its figures are. */
+/** Past this, the provider shows how old its figures are. */
 const OLD_MS = 5 * 60_000;
 
-/**
- * What each CLI really reports about its subscription. The grid reads row by row: cards of a row are as
- * tall as the tallest, and a last card alone on its row takes all of it, so no cell stays empty.
- */
+/** Each provider shares its plan, refresh action and local totals across its quota windows. */
 export function Limits({ hidden }: { hidden: string[] }) {
   const t = useT();
   const usage = useApp((s) => s.usage);
@@ -32,51 +29,46 @@ export function Limits({ hidden }: { hidden: string[] }) {
   const shown = usage.filter((u) => enabled.has(u.providerId) && u.status !== "missing" && !hidden.includes(u.providerId));
   if (!shown.length) return <p className="py-24 text-center text-sm text-ink-mute">{t.usage.noAgents}</p>;
   return (
-    <ul className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,24rem),1fr))] gap-5">
+    <ul className="@container divide-y divide-cloud-line">
       {limitsOrder(shown).map((u) => (
-        <li key={u.providerId} className="min-w-0 last:odd:col-span-full">
-          <ProviderCard usage={u} busy={busy.includes(u.providerId)} />
+        <li key={u.providerId} className="min-w-0 py-5 first:pt-0 last:pb-0">
+          <ProviderLimits usage={u} busy={busy.includes(u.providerId)} />
         </li>
       ))}
     </ul>
   );
 }
 
-function ProviderCard({ usage, busy }: { usage: ProviderUsage; busy: boolean }) {
+function ProviderLimits({ usage, busy }: { usage: ProviderUsage; busy: boolean }) {
   const t = useT();
   const { quota, local } = usage;
   return (
-    <article className="flex h-full flex-col rounded-bubble bg-cloud-warm px-6 py-5 shadow-[inset_0_0_0_1px_var(--color-cloud-line)]">
-      <header className="flex min-h-8.5 items-center gap-3">
+    <article>
+      <header className="mb-2 flex flex-wrap items-center gap-2">
         <AgentMark id={usage.providerId} size={26} />
-        <h2 className="min-w-0 truncate text-base font-semibold text-ink">{usage.label}</h2>
-        {quota?.plan && <span className="rounded-full bg-sky/10 px-2 py-0.5 text-2xs font-medium text-sky-ink capitalize">{quota.plan}</span>}
-        <span className="ml-auto shrink-0 text-xs text-ink-mute">{quota && quota.groups.length > 0 && Date.now() - quota.checkedAt > OLD_MS && relativeTime(quota.checkedAt)}</span>
+        <h2 className="min-w-0 wrap-anywhere text-base font-semibold text-ink">{usage.label}</h2>
+        {quota?.plan && <span className="wrap-anywhere rounded-full bg-sky/10 px-2 py-0.5 text-2xs font-medium text-sky-ink capitalize">{quota.plan}</span>}
+        <span className="ml-auto text-xs text-ink-mute">{quota && quota.groups.length > 0 && Date.now() - quota.checkedAt > OLD_MS && relativeTime(quota.checkedAt)}</span>
         {(usage.refresh === "request" || usage.refresh === "slow") && (
           <SoftButton onClick={() => attempt(loadUsage({ refresh: true, providerId: usage.providerId }))} disabled={busy} title={usage.refresh === "request" ? t.usage.checkHint : undefined}>
             {busy ? t.usage.checking : t.usage.check}
           </SoftButton>
         )}
       </header>
-      {quota?.groups.length ? (
-        quota.groups.map((g, i) => (
-          <section key={g.name ?? i} className="mt-5">
-            {g.name && <h3 className="mb-3 text-xs font-medium text-ink-soft">{g.name}</h3>}
-            <div className="space-y-5">
-              {g.windows.map((w, j) => (
-                <Window key={`${w.kind}-${j}`} window={w} />
+      <div className="min-w-0">
+        {quota?.groups.length ? (
+          quota.groups.map((group) => (
+            <section key={group.name ?? usage.providerId} className="not-first:mt-3">
+              {group.name && <h3 className="text-xs font-medium wrap-anywhere text-ink-mute">{group.name}</h3>}
+              {windowRows(usage.providerId, group).map(({ key, window }) => (
+                <Window key={key} window={window} provider={usage.label} group={group.name} />
               ))}
-            </div>
-          </section>
-        ))
-      ) : (
-        <p className="mt-3 text-sm text-ink-soft" title={usage.error}>
-          {statusText(usage, t)}
-        </p>
-      )}
-      {/* Every token, cache included, as in the report: the same turns show the same total. */}
-      <div className="mt-auto pt-5">
-        <p className="border-t border-cloud-line pt-3 text-xs text-ink-mute">
+            </section>
+          ))
+        ) : (
+          <p className="py-2 text-sm text-ink-soft" title={usage.error}>{statusText(usage, t)}</p>
+        )}
+        <p className="mt-1 text-xs text-ink-mute">
           {t.usage.local}
           {t.common.colon}
           {localText(t.usage, local.last7d, formatCount, (n) => formatTokens(n)!)}
@@ -97,51 +89,60 @@ function statusText(u: ProviderUsage, t: Messages) {
   }
 }
 
+/** Only identical buckets need a tie-breaker. Usage, reset times and model labels change on refresh. */
+function windowRows(provider: string, group: QuotaGroup) {
+  const occurrences = new Map<string, number>();
+  return group.windows.map((window) => {
+    const id = JSON.stringify([provider, group.name, window.kind, window.scope?.id, window.durationMs]);
+    const occurrence = occurrences.get(id) ?? 0;
+    occurrences.set(id, occurrence + 1);
+    return { key: `${id}:${occurrence}`, window };
+  });
+}
+
 /** One window: what is left, as a bar, with a mark where an even use would be, and when it resets. */
-function Window({ window: w }: { window: QuotaWindow }) {
+function Window({ window: w, provider, group }: { window: QuotaWindow; provider: string; group: string | null }) {
   const t = useT();
   const name = w.scope ? (w.scope.name ?? t.usage.oneModel) : t.usage.windows[w.kind];
-  // A new window started since the last read: what was left of the old one says nothing about it.
-  if (w.resetsAt && w.resetsAt <= Date.now()) {
-    return (
-      <div>
-        <p className="text-sm text-ink-soft">{name}</p>
-        <div className="mt-2 h-3 rounded-full bg-sky/40" />
-        <p className="mt-2 text-right text-xs text-ink-mute">{t.usage.wasReset(relativeTime(w.resetsAt))}</p>
-      </div>
-    );
-  }
   const left = Math.round((1 - w.usedFraction) * 100);
   const pace = quotaPace(w);
   const paceText = pace && (pace.margin > 0 ? t.usage.underPace(pace.margin) : pace.margin < 0 ? t.usage.overPace(-pace.margin) : t.usage.onPace);
+  const expired = w.resetsAt != null && w.resetsAt <= Date.now();
   return (
-    <div>
-      <div className="flex items-baseline justify-between gap-3">
-        <span className="text-sm text-ink-soft">{name}</span>
-        <span className="text-sm font-semibold text-ink">{t.usage.left(left)}</span>
-      </div>
-      <div
-        className="relative mt-2 h-3"
-        title={pace ? t.usage.paceHint : undefined}
-        role="meter"
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={left}
-        aria-valuetext={paceText ? `${t.usage.left(left)}, ${paceText}` : t.usage.left(left)}
-        aria-label={name}
-      >
-        <div className="h-full overflow-hidden rounded-full bg-cloud-line">
-          <div className={cx("h-full rounded-full transition-[width] duration-500 ease-drift", left <= 15 ? "bg-ember" : "bg-sky")} style={{ width: `${left}%` }} />
-        </div>
-        {pace && (
-          <span aria-hidden className="absolute -inset-y-0.5 w-0.5 -translate-x-1/2 rounded-full bg-ink ring-2 ring-cloud-warm" style={{ left: `${pace.expected * 100}%` }} />
-        )}
-      </div>
-      {pace && w.resetsAt && (
-        <div className="mt-2 flex flex-wrap justify-between gap-x-4 text-xs">
-          <span className={pace.margin < 0 ? "text-ember-ink" : "text-ink-soft"}>{paceText}</span>
-          <span className="text-ink-mute">{resetText(w.resetsAt, t)}</span>
-        </div>
+    <div
+      data-limit
+      className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 py-2 text-sm @3xl:grid-cols-[11rem_minmax(0,1fr)_7.5rem_16rem] @4xl:grid-cols-[12rem_minmax(0,1fr)_8rem_21rem] @4xl:gap-x-4"
+    >
+      <span className="font-medium wrap-anywhere text-ink">{provider} · {name}</span>
+      {expired ? (
+        <div className="col-span-full row-start-2 h-2.5 rounded-full bg-cloud-line @3xl:col-auto @3xl:row-auto" />
+      ) : (
+        <>
+          <div
+            className="relative col-span-full row-start-2 h-2.5 rounded-full bg-cloud-line @3xl:col-auto @3xl:row-auto"
+            title={pace ? t.usage.paceHint : undefined}
+            role="meter"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={left}
+            aria-valuetext={paceText ? `${t.usage.left(left)}, ${paceText}` : t.usage.left(left)}
+            aria-label={[provider, group, name].filter(Boolean).join(", ")}
+          >
+            <div className={cx("h-full rounded-full transition-[width] duration-500 ease-drift", left <= 15 ? "bg-ember" : "bg-sky")} style={{ width: `${left}%` }} />
+            {pace && (
+              <span aria-hidden className="absolute -inset-y-0.5 w-0.5 -translate-x-1/2 rounded-full bg-ink ring-2 ring-cloud" style={{ left: `${pace.expected * 100}%` }} />
+            )}
+          </div>
+          <div className="text-right tabular-nums">
+            <strong className="font-semibold text-ink">{t.usage.left(left)}</strong>
+            {pace && <p className={cx("max-w-40 text-xs", pace.margin < 0 ? "text-ember-ink" : "text-ink-soft")}>{paceText}</p>}
+          </div>
+        </>
+      )}
+      {w.resetsAt != null && (
+        <time dateTime={new Date(w.resetsAt).toISOString()} className="col-span-full text-right text-xs text-ink-mute @3xl:col-auto @3xl:col-start-4 @4xl:whitespace-nowrap">
+          {expired ? t.usage.wasReset(relativeTime(w.resetsAt)) : resetText(w.resetsAt, t)}
+        </time>
       )}
     </div>
   );

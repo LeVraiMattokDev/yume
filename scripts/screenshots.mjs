@@ -441,7 +441,7 @@ for (const theme of ["day", "dusk"]) {
   await page.getByRole("dialog", { name: "Share card" }).waitFor({ state: "detached" });
 
   await usage.getByRole("radio", { name: "Limits" }).click();
-  await usage.getByText("Codex").waitFor();
+  await usage.getByRole("heading", { name: "Codex", exact: true }).waitFor();
   await shot(page, "21-usage", { settle: 800 });
   await page.context().close();
 }

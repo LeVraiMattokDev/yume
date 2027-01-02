@@ -16,7 +16,7 @@
  *    and a click elsewhere keeps the focus where the user clicked. The connection card (no list)
  *    takes the focus itself, keeps Tab inside and gives the focus back on Escape.
  * 3. Usage screen, from the smallest window (900 px) up: nothing sticks out, whatever the period and
- *    the view, and the arrow keys read the chart slice by slice. The limits fill a grid row by row, in the
+ *    the view, and the arrow keys read the chart slice by slice. Limits stack full-width rows, in the
  *    same order, with an even and an odd number of agents.
  * 4. Sidebar at its narrowest: one click archives a thread and Undo puts it back where it was, a
  *    thread at work asks first without anything leaving its row, and the archive slides open and shut.
@@ -454,13 +454,21 @@ async function usageChecks(page, locale) {
   await page.keyboard.press("ArrowLeft");
   const before = await chart.getAttribute("aria-valuetext");
   check(before && before !== last, `${locale} usage: the arrow keys do not move along the chart`);
+  // A second press at the same coordinates used to land on the backdrop.
+  await screen.locator('header [data-radio="tokens"]').click();
+  await screen.locator('header [data-radio="90d"]').click();
+  await screen.locator('header [data-radio="limits"]').dblclick();
+  await screen.locator("article").first().waitFor();
+  check(await screen.locator('header [data-radio="limits"][aria-checked=true]').isVisible(), `${locale}: Limits moved under the pointer`);
+  await screen.locator('header [data-radio="tokens"]').click();
+  check(await screen.locator('header [data-radio="90d"][aria-checked=true]').isVisible(), `${locale}: Limits lost the period`);
   await page.keyboard.press("Escape");
   await screen.waitFor({ state: "detached" });
   for (const hidden of [[], ["gemini"]]) await limitsChecks(page, locale, hidden);
   await page.evaluate(() => ["yume.usageHidden", "yume.usageView"].forEach((key) => localStorage.removeItem(key)));
 }
 
-/** Every row of the grid is full, whatever the number of agents and the height of their cards. */
+/** Providers stack at every width. Narrow rows put the bar below the value. */
 async function limitsChecks(page, locale, hidden) {
   await page.evaluate((ids) => {
     localStorage.setItem("yume.usageHidden", JSON.stringify(ids));
@@ -472,22 +480,57 @@ async function limitsChecks(page, locale, hidden) {
   const wanted = ["Claude Code", "Codex", "Gemini CLI", "Cursor Agent"].filter((name) => !(hidden.includes("gemini") && name === "Gemini CLI"));
   const header = await screen.locator("article header").last().innerText();
   check(header.split(/\s*\n\s*/).join(" ") === "Cursor Agent Pro", `${locale} limits: Cursor says more than its name and plan (${JSON.stringify(header)})`);
-  for (const width of [600, 900, 1440]) {
+  const list = screen.locator("ul:has(> li > article)");
+  for (const [width, theme] of [[360, "mist"], [600, "sunrise"], [900, "sunset"], [1200, "dusk"], [1440, "day"]]) {
+    const chatBackground = hidden.length ? "sky" : "solid";
+    await page.evaluate(async (state) => (await import("/src/state/store.ts")).set(state), { theme, chatBackground });
     await page.setViewportSize({ width, height: 900 });
     await page.waitForTimeout(200);
-    const { names, rows, box } = await screen.locator("ul:has(> li > article)").evaluate((list) => {
-      const rect = (el) => (({ top, left, right, bottom }) => ({ top, left, right, bottom }))(el.getBoundingClientRect());
-      const cards = [...list.querySelectorAll("article")].map(rect);
-      const tops = [...new Set(cards.map((c) => Math.round(c.top)))];
-      return { names: [...list.querySelectorAll("h2")].map((h) => h.textContent), rows: tops.map((top) => cards.filter((c) => Math.round(c.top) === top)), box: rect(list) };
+    // Exercise a mix of dated and undated windows in the same provider.
+    const undated = hidden.length > 0 && width === 1440;
+    if (undated) {
+      await page.evaluate(async () => {
+        const { getState, set } = await import("/src/state/store.ts");
+        const usage = structuredClone(getState().usage);
+        usage.find((u) => u.providerId === "codex").quota.groups[0].windows[0].resetsAt = null;
+        set({ usage });
+      });
+      await screen.locator("article").filter({ has: page.getByRole("heading", { name: "Codex", exact: true }) })
+        .locator("[data-limit]").first().locator("time").waitFor({ state: "detached" });
+    }
+    const { names, full, meters } = await list.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      const providers = [...el.querySelectorAll("article")];
+      const full = el.scrollWidth <= el.clientWidth + 1 && providers.every((provider, i) => {
+        const rect = provider.getBoundingClientRect();
+        return Math.abs(rect.width - box.width) <= 1 && (!i || rect.top >= providers[i - 1].getBoundingClientRect().bottom);
+      });
+      const first = el.querySelector('[role="meter"]')?.getBoundingClientRect();
+      const meters = [...el.querySelectorAll("[data-limit]")].map((row) => {
+        const article = row.closest("article");
+        const label = row.firstElementChild.textContent;
+        if (!label.startsWith(article.querySelector("h2").textContent + " · ")) return false;
+        if (article.querySelector("header").getBoundingClientRect().bottom >= row.getBoundingClientRect().top) return false;
+        const bar = row.querySelector('[role="meter"]')?.getBoundingClientRect();
+        const value = row.querySelector("strong")?.getBoundingClientRect();
+        const time = row.querySelector("time");
+        if (time && (!time.dateTime || !time.textContent.trim())) return false;
+        const reset = time?.getBoundingClientRect();
+        if (!bar || !value || row.scrollWidth > row.clientWidth + 1) return false;
+        if (Math.abs(first.left - bar.left) > 1 || Math.abs(first.right - bar.right) > 1) return false;
+        if (reset && box.width >= 896 && reset.height > parseFloat(getComputedStyle(time).lineHeight) + 1) return false;
+        return box.width < 768
+          ? bar.width >= row.clientWidth - 1 && bar.top >= value.bottom && (!reset || reset.top >= bar.bottom)
+          : bar.width > 150 && bar.right <= value.left && (!reset || value.right <= reset.left);
+      });
+      return { names: providers.map((a) => a.querySelector("h2").textContent), full, meters };
     });
-    const tag = `${locale} limits, ${width} px, ${names.length} agents`;
+    const tag = `${locale} limits, ${width} px, ${theme}, ${chatBackground}`;
     check(names.join() === wanted.join(), `${tag}: wrong order (${names.join(", ")})`);
-    check(rows.length === (width === 600 ? names.length : Math.ceil(names.length / 2)), `${tag}: ${rows.length} rows`);
-    const near = (a, b) => Math.abs(a - b) < 1.5;
-    const full = rows.every((row) => near(row[0].left, box.left) && near(row.at(-1).right, box.right) && row.every((c) => near(c.bottom, row[0].bottom)));
-    check(full, `${tag}: a row is not full`);
+    check(full, `${tag}: providers must stack at full width`);
+    check(meters.length > 0 && meters.every(Boolean), `${tag}: missing or misplaced quota bar, value or reset time`);
   }
+  await page.evaluate(async () => (await import("/src/state/store.ts")).set({ chatBackground: "solid" }));
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.keyboard.press("Escape");
   await screen.waitFor({ state: "detached" });
@@ -800,6 +843,56 @@ async function conversationChecks(page, locale) {
   check(!(await page.locator(".thread-rail").isVisible()), `${tag}: comparison did not expand`);
   await toggle.click();
   check(await page.locator(".thread-rail").isVisible(), `${tag}: comparison did not restore the thread list`);
+}
+
+// Check the visible end, since even a box scrolled to scrollHeight can have empty space below the reply.
+{
+  const { context, page } = await open("en", undefined, { viewport: { width: 1200, height: 600 } });
+  try {
+    await page.getByRole("navigation").getByRole("button", { name: /^Design system night mode/ }).first().click();
+    const transcript = page.locator(".conversation-sheet .chat-messages");
+    await transcript.locator("[data-message]").nth(3).waitFor();
+    // Fold the demo's background requests without answering them.
+    await page.locator(".conversation-sheet [data-card]").first().waitFor();
+    await page.evaluate(async () => {
+      const { getState, postponeApproval } = await import("/src/state/store.ts");
+      for (const a of getState().approvals) postponeApproval(a.requestId);
+    });
+    await page.waitForTimeout(300);
+    check(await transcript.evaluate((content) => {
+      const area = content.parentElement.parentElement;
+      const count = area.querySelector('[role="region"][aria-live="polite"] + button');
+      if (!count || area.querySelector("[data-card]")) return false;
+      const height = area.getBoundingClientRect().bottom - count.getBoundingClientRect().top;
+      return Math.abs(parseFloat(getComputedStyle(content).paddingBottom) - Math.max(40, height)) <= 1;
+    }), "Folded approvals still reserve space for the cards");
+    for (const chatBackground of ["solid", "sky"]) {
+      for (const status of ["running", "idle"]) {
+        await page.evaluate(async ({ chatBackground, status }) => {
+          const { getState, set } = await import("/src/state/store.ts");
+          const { activeThreadId: id, threads, messages } = getState();
+          const history = messages[id].slice();
+          history[history.length - 1] = { ...history.at(-1), state: status === "running" ? "streaming" : "complete" };
+          set({
+            chatBackground, approvals: [],
+            threads: threads.map((t) => t.id === id ? { ...t, status } : t),
+            messages: { ...messages, [id]: history },
+          });
+        }, { chatBackground, status });
+        await page.waitForTimeout(300);
+        const ok = await transcript.evaluate((content) => {
+          const box = content.parentElement;
+          const last = content.lastElementChild;
+          box.scrollTop = box.scrollHeight;
+          const gap = box.getBoundingClientRect().bottom - last.getBoundingClientRect().bottom;
+          return box.scrollTop > 0 && Math.abs(gap - 40) <= 1;
+        });
+        check(ok, `${chatBackground} ${status}: the transcript scrolls past its last message`);
+      }
+    }
+  } finally {
+    await context.close();
+  }
 }
 
 /** A temporary textarea measurement must not clamp the transcript's scroll position. */
