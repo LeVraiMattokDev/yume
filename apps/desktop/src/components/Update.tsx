@@ -19,37 +19,43 @@ export function UpdateCard() {
 
   const failed = update.kind === "failed";
   const title = failed ? t.update.failed : t.update.ready;
+  // Retry can be wider than Restart. Keep it beside the version so the error stays readable.
+  const layout = failed
+    ? "[grid-template-areas:'icon_title_title_close'_'note_note_action_action'] gap-y-1"
+    : "[grid-template-areas:'icon_title_action_close'_'._note_note_note'] @max-[14rem]/update:[grid-template-areas:'icon_title_title_close'_'note_note_action_action'] @max-[14rem]/update:gap-y-1";
   return (
     <div
       role="status"
-      className="yume-pop @container/update mx-3 mb-1 grid shrink-0 grid-cols-[auto_minmax(0,1fr)_auto_1.5rem] items-center gap-x-1 rounded-chip bg-cloud/95 pt-1 pr-1 pb-1.5 pl-2 text-ink shadow-[var(--shadow-ink-sm)] ring-1 ring-ink/5"
+      className="yume-pop @container/update mx-3 mb-1 shrink-0 rounded-chip bg-cloud/95 pt-1 pr-1 pb-1.5 pl-2 text-ink shadow-[var(--shadow-ink-sm)] ring-1 ring-ink/5"
       title={failed ? update.error : undefined}
     >
-      <span className={failed ? "text-ember-ink" : "text-sky-ink"}>
-        {failed ? <IconAlert width={15} height={15} /> : <IconDownload width={15} height={15} />}
-      </span>
-      <p className="min-w-0 truncate text-2xs leading-4 font-semibold @max-[14rem]/update:col-span-2 @max-[14rem]/update:line-clamp-2 @max-[14rem]/update:whitespace-normal" title={title}>
-        {title}
-      </p>
-      <button
-        type="button"
-        onClick={() => void installUpdate()}
-        className="yume-press whitespace-nowrap rounded-chip bg-sky px-1.5 py-1 text-2xs leading-4 font-medium text-white transition-colors hover:bg-sky-ink @max-[14rem]/update:col-start-3 @max-[14rem]/update:col-end-5 @max-[14rem]/update:row-start-2 @max-[14rem]/update:mt-1 @max-[14rem]/update:justify-self-end"
-      >
-        {failed ? t.common.retry : t.update.restart}
-      </button>
-      <button
-        type="button"
-        onClick={() => dismissUpdate(update.version)}
-        aria-label={t.update.later}
-        title={t.update.later}
-        className="yume-press grid size-6 place-items-center rounded-icon text-ink-mute transition-colors hover:bg-cloud-line hover:text-ink"
-      >
-        <IconClose width={14} height={14} />
-      </button>
-      <p className="col-start-2 col-end-5 text-2xs leading-tight text-ink-mute @max-[14rem]/update:col-start-1 @max-[14rem]/update:col-end-3 @max-[14rem]/update:row-start-2 @max-[14rem]/update:mt-1">
-        {running > 0 && !failed ? t.update.stops(running) : `Yume ${update.version}`}
-      </p>
+      <div className={`grid grid-cols-[auto_minmax(0,1fr)_auto_1.5rem] items-center gap-x-1 [reading-flow:grid-rows] ${layout}`}>
+        <span className={`[grid-area:icon] ${failed ? "text-ember-ink" : "text-sky-ink"}`}>
+          {failed ? <IconAlert width={15} height={15} /> : <IconDownload width={15} height={15} />}
+        </span>
+        <p className="min-w-0 line-clamp-2 text-2xs leading-4 font-semibold [grid-area:title]" title={title}>
+          {title}
+        </p>
+        <button
+          type="button"
+          onClick={() => void installUpdate()}
+          className="yume-press justify-self-end whitespace-nowrap rounded-chip bg-sky px-1.5 py-1 text-2xs leading-4 font-medium text-white transition-colors [grid-area:action] hover:bg-sky-ink"
+        >
+          {failed ? t.common.retry : t.update.restart}
+        </button>
+        <button
+          type="button"
+          onClick={() => dismissUpdate(update.version)}
+          aria-label={t.update.later}
+          title={t.update.later}
+          className={`yume-press grid size-6 place-items-center rounded-icon text-ink-mute transition-colors [grid-area:close] hover:bg-cloud-line hover:text-ink ${failed ? "-my-1" : ""}`}
+        >
+          <IconClose width={14} height={14} />
+        </button>
+        <p className="min-w-0 pr-1 text-2xs leading-tight text-ink-mute [grid-area:note]">
+          {running > 0 && !failed ? t.update.stops(running) : `Yume ${update.version}`}
+        </p>
+      </div>
     </div>
   );
 }
