@@ -2176,12 +2176,15 @@ async function commitChecks(page) {
     await page.locator(`html[data-theme="${theme}"]`).waitFor();
     const solid = await background(rail);
     await page.getByRole("radio", { name: "Theme sky" }).click();
-    const clear = "rgba(0, 0, 0, 0)";
-    check(await background(rail) === clear && await background(header) === clear, `${theme}: the sidebar and header must reveal the sky`);
-    check(await rail.evaluate((el) => {
-      const veil = getComputedStyle(el.parentElement, "::before");
-      return veil.backgroundColor.startsWith("rgba(") && veil.backgroundColor !== "rgba(0, 0, 0, 0)" && veil.maskImage.includes("linear-gradient");
-    }), `${theme}: missing translucent sky veil`);
+    const veil = await background(rail);
+    check(veil.startsWith("rgba(") && veil !== "rgba(0, 0, 0, 0)" && await background(header) === veil, `${theme}: mismatched sky veils`);
+    check(await sheet.evaluate((el, tint) => {
+      const main = el.closest("main");
+      const strip = getComputedStyle(main, "::before");
+      return strip.backgroundColor === tint && strip.height === getComputedStyle(main).paddingTop &&
+        getComputedStyle(el).backgroundColor === "rgba(0, 0, 0, 0)" &&
+        getComputedStyle(main.parentElement, "::before").maskImage === "none";
+    }, veil), `${theme}: the sky veil must stop at the sidebar and header edges`);
     await page.getByRole("radio", { name: "Solid color" }).click();
     check(solid.startsWith("rgb(") && await background(rail) === solid && await background(header) === await background(sheet), `${theme}: solid surfaces were not restored`);
   }

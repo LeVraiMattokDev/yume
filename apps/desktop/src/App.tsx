@@ -315,13 +315,7 @@ export function App() {
     return () => window.removeEventListener("resize", resize);
   }, []);
 
-  // Other panels can follow the sidebar's width (CSS var on the root).
-  useEffect(() => {
-    document.documentElement.style.setProperty("--sidebar-width", `${sidebarWidth}px`);
-  }, [sidebarWidth]);
-
-  // The desktop veil spans both grid columns. On phones the list fills the window.
-  const sidebarColor = chatBackground === "solid" ? themeInfo(theme).shade : phone ? "var(--sky-veil)" : "transparent";
+  const sidebarColor = chatBackground === "solid" ? themeInfo(theme).shade : "var(--sky-veil)";
 
   const view = (
     <ErrorBoundary place={activeThreadId ?? comparison?.id ?? String(den)}>

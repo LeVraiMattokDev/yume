@@ -723,42 +723,33 @@ body:has([data-panel-approvals]) .yume-backdrop:has(> .yume-panel) {
   scrollbar-color: rgb(255 255 255 / 0.2) transparent;
 }
 
-/* One veil over the window painting. Union the two fades so the top left
-   corner gets the same tint as the rest of the rail, even while resizing. */
+/* Paint adjacent surfaces at the same opacity over the single window sky. */
 [data-chat-background="sky"] {
   --sky-veil: rgb(7 13 28 / 76%);
+  --sky-top: 0.75rem;
 }
 
 :root[data-theme="dusk"] [data-chat-background="sky"] {
   --sky-veil: rgb(7 13 28 / 69%);
 }
 
-[data-chat-background="sky"] .clairiere {
-  isolation: isolate;
-  --rail-mask: linear-gradient(to right, black var(--sidebar-width), transparent calc(var(--sidebar-width) + 6rem));
+/* Fill only the top padding of main, flush with the header below. The negative
+   margin keeps the sheet's height and position unchanged. */
+[data-chat-background="sky"] > div > main {
+  --sky-top: max(0.375rem, var(--safe-top));
 }
 
-[data-chat-background="sky"] .clairiere:has([data-compare="wide"]) {
-  --rail-mask: linear-gradient(transparent, transparent);
-}
-
-[data-chat-background="sky"] .clairiere::before {
+[data-chat-background="sky"] main:has(> .chat-sheet, > .comparison-sheet, > div > .chat-sheet)::before {
   content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  background: var(--sky-veil);
-  mask-image: var(--rail-mask), var(--header-mask, linear-gradient(transparent, transparent));
+  display: block;
+  flex-shrink: 0;
+  height: var(--sky-top);
+  margin-top: calc(-1 * var(--sky-top));
+  background-color: var(--sky-veil);
 }
 
-[data-chat-background="sky"] .clairiere:has(.chat-sheet) {
-  --header-mask: linear-gradient(black 7rem, transparent 13rem);
-}
-
-/* Phone conversations have no adjacent rail. Include the safe area above the title. */
-[data-chat-background="sky"] > div > main:has(.chat-sheet) {
-  background: linear-gradient(var(--sky-veil) calc(var(--safe-top) + 8rem), transparent calc(var(--safe-top) + 11rem));
+[data-chat-background="sky"] .comparison-sheet > header {
+  background-color: var(--sky-veil);
 }
 
 /* Keep secondary labels legible over the white selection and hover fills. */
@@ -781,13 +772,12 @@ body:has([data-panel-approvals]) .yume-backdrop:has(> .yume-panel) {
   --color-sky-ink: white;
   --color-cloud-line: rgb(255 255 255 / 12%);
   --color-cloud-shade: rgb(255 255 255 / 18%);
-  background-color: transparent;
+  background-color: var(--sky-veil);
   border-color: transparent;
 }
 
-/* Comparison cards sit below the window header and can scroll past its fade. */
+/* Keep stats readable on the darker comparison headers. */
 [data-chat-background="sky"] .chat-sheet[data-contender] > header {
-  background-color: var(--sky-veil);
   --color-leaf-ink: color-mix(in srgb, var(--color-leaf) 30%, white);
   --color-ember-ink: color-mix(in srgb, var(--color-ember) 30%, white);
 }
@@ -797,8 +787,10 @@ body:has([data-panel-approvals]) .yume-backdrop:has(> .yume-panel) {
   background-color: transparent;
 }
 
-/* Comparison columns keep their selection ring. */
+/* Square top corners meet the strip without gaps. Keep comparison rings. */
 [data-chat-background="sky"] .chat-sheet:not([data-contender]) {
+  border-start-start-radius: 0;
+  border-start-end-radius: 0;
   box-shadow: none;
 }
 
