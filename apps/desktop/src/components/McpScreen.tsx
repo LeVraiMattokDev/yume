@@ -6,7 +6,7 @@ import { copyText } from "../lib/clipboard.ts";
 import { displayPath } from "../lib/paths.ts";
 import { freeName, nameFor, parseMcpJson } from "../lib/mcp-import.ts";
 import { botEndpoint, maskToken, RECIPES, type Recipe } from "../lib/remote-access.ts";
-import { addMcpServer, attempt, getState, loadMcpTools, openMcp, removeMcpServer, testMcpServer, updateMcpServer, useApp } from "../state/store.ts";
+import { addMcpServer, attempt, call, getState, loadMcpTools, openMcp, removeMcpServer, testMcpServer, updateMcpServer, useApp } from "../state/store.ts";
 import { Field, FIELD } from "./Field.tsx";
 import { IconCheck, IconChevron, IconClipboard, IconCopy, IconEye, IconPencil, IconPlug, IconPlus } from "./icons.tsx";
 import { Modal } from "./Modal.tsx";
@@ -567,7 +567,7 @@ const TOOL_GROUPS: { id: keyof Messages["mcp"]["groups"]; tools: string[] }[] = 
 ];
 
 /** Remote assistants (Grok Bot, OpenBot or any MCP client): expose Yume, then paste URL and header. */
-function RemoteAccess() {
+export function RemoteAccess() {
   const t = useT();
   const [shown, setShown] = useState(false);
   const daemon = useApp((s) => s.daemon);
@@ -577,8 +577,20 @@ function RemoteAccess() {
   const port = daemon?.port || 7420;
   const host = daemon?.hostname || "my-host";
   const recipe = RECIPES.find((r) => r.id === tab) ?? RECIPES[0]!;
-  const guideUrl = recipe.url(port, host);
-  const { url, live } = botEndpoint(recipe, daemon?.publicMcpUrl, port, host);
+  const [tailnetHost, setTailnetHost] = useState<string | null>(null);
+  useEffect(() => {
+    setTailnetHost(null);
+    if (!shown || tab !== "tailscale" || !daemon) return;
+    let active = true;
+    void call("remote.tailnetHost", {}).then(
+      (name) => { if (active) setTailnetHost(name); },
+      () => {}, // Older daemons keep the placeholder.
+    );
+    return () => { active = false; };
+  }, [shown, tab, daemon]);
+
+  const guideUrl = recipe.url(port, host, tailnetHost);
+  const { url, live } = botEndpoint(recipe, daemon?.publicMcpUrl, port, host, tailnetHost);
   const header = `Authorization: Bearer ${token}`;
   const masked = token ? `Authorization: Bearer ${maskToken(token)}` : "";
   const config = JSON.stringify({ mcpServers: { yume: { url, headers: { Authorization: `Bearer ${token}` } } } }, null, 2);

@@ -329,6 +329,8 @@ export const rpcParamSchemas = {
   }),
   /** Every address that leads to this daemon now, for a phone to keep. */
   "remote.addresses": z.object({}),
+  /** Connected node name for the MCP Funnel guide, even before it serves Yume. */
+  "remote.tailnetHost": z.object({}),
   "tunnel.status": z.object({}),
   /** Opens a public address for paired phones (Cloudflare quick tunnel). It takes minutes: `tunnel.updated` tells the rest. */
   "tunnel.start": z.object({}),
@@ -559,6 +561,7 @@ export interface RpcResults {
   "devices.remove": { ok: true };
   "devices.push": { ok: true };
   "remote.addresses": RemoteAddress[];
+  "remote.tailnetHost": string | null;
   "tunnel.status": TunnelStatus;
   "tunnel.start": TunnelStatus;
   "tunnel.stop": TunnelStatus;

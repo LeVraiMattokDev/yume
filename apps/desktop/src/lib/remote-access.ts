@@ -5,13 +5,13 @@ export type Recipe = {
   /** Title of the command block (defaults to "Run"). */
   file?: string;
   command: (port: number, host: string) => string;
-  url: (port: number, host: string) => string;
+  url: (port: number, host: string, tailnetHost?: string | null) => string;
   /** Reached through a public address the daemon must announce (YUME_PUBLIC_URL). False: a local tunnel. */
   announce: boolean;
 };
 
 export const RECIPES: Recipe[] = [
-  { id: "tailscale", label: "Tailscale", command: (port) => `tailscale funnel --bg ${port}`, url: (_port, host) => `https://${host}.<tailnet>.ts.net/mcp`, announce: true },
+  { id: "tailscale", label: "Tailscale", command: (port) => `tailscale funnel --bg ${port}`, url: (_port, host, tailnetHost) => `https://${tailnetHost ?? `${host}.<tailnet>.ts.net`}/mcp`, announce: true },
   { id: "cloudflare", label: "Cloudflare", command: (port) => `cloudflared tunnel --url http://127.0.0.1:${port}`, url: () => "https://<name>.trycloudflare.com/mcp", announce: true },
   {
     id: "vps",
@@ -28,9 +28,9 @@ export const RECIPES: Recipe[] = [
  * The URL to paste into the bot. Public recipes use the address the daemon announces once it is set;
  * an SSH tunnel is always reached on its local end, whatever public address exists.
  */
-export function botEndpoint(recipe: Recipe, publicUrl: string | null | undefined, port: number, host: string): { url: string; live: boolean } {
+export function botEndpoint(recipe: Recipe, publicUrl: string | null | undefined, port: number, host: string, tailnetHost?: string | null): { url: string; live: boolean } {
   if (recipe.announce && publicUrl) return { url: publicUrl, live: true };
-  return { url: recipe.url(port, host), live: false };
+  return { url: recipe.url(port, host, tailnetHost), live: false };
 }
 
 const DOTS = "•".repeat(12);
