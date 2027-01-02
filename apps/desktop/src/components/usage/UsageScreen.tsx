@@ -78,7 +78,7 @@ export function UsageScreen() {
   const { agents, agentName } = useAgents();
   useAutoRefresh();
 
-  const canShare = view !== "limits" && Boolean(report && report.models.some((m) => !hidden.includes(m.providerId)));
+  const hasReport = Boolean(report && report.models.some((m) => !hidden.includes(m.providerId)));
   const shareInput = useMemo<ShareCardInput | null>(() => {
     if (!shareOpen || !report || view === "limits") return null;
     const agentNames: Record<string, string> = {};
@@ -91,8 +91,8 @@ export function UsageScreen() {
     <Modal
       title={t.usage.title}
       onClose={() => openScreen(null)}
-      width={view === "limits" ? 1100 : 1360}
-      tall={view !== "limits"}
+      width={1360}
+      tall
       actions={
         <>
           <div className="order-last flex basis-full flex-wrap items-center gap-x-3 gap-y-2 lg:order-none lg:basis-auto">
@@ -111,11 +111,14 @@ export function UsageScreen() {
             )}
             <Segmented<View> label={t.usage.view} value={view} onChange={setView} options={VIEWS.map((id) => ({ id, label: t.usage.views[id] }))} />
           </div>
-          {canShare && (
-            <SoftButton onClick={() => setShareOpen(true)} title={t.share.card}>
-              <IconShare width={16} height={16} />
-              <span className="sr-only">{t.share.card}</span>
-            </SoftButton>
+          {/* Reserve Share's space so a repeat click still lands on Limits. */}
+          {hasReport && (
+            <div className={view === "limits" ? "invisible" : undefined}>
+              <SoftButton onClick={() => setShareOpen(true)} title={t.share.card}>
+                <IconShare width={16} height={16} />
+                <span className="sr-only">{t.share.card}</span>
+              </SoftButton>
+            </div>
           )}
           <SoftButton
             onClick={() => {
@@ -131,7 +134,14 @@ export function UsageScreen() {
         </>
       }
     >
-      {view === "limits" ? <Limits hidden={hidden} /> : <Spent metric={view} hidden={hidden} agentName={agentName} onShowAll={() => setHidden([])} />}
+      {/* Keep the backdrop away from the header when switching to the narrower cards. */}
+      {view === "limits" ? (
+        <div className="mx-auto max-w-[1044px]">
+          <Limits hidden={hidden} />
+        </div>
+      ) : (
+        <Spent metric={view} hidden={hidden} agentName={agentName} onShowAll={() => setHidden([])} />
+      )}
       {shareInput && (
         <Suspense fallback={null}>
           <ShareCardModal input={shareInput} onClose={() => setShareOpen(false)} />
