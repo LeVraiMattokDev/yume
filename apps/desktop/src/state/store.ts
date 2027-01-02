@@ -401,7 +401,7 @@ export function writeJson(key: string, value: unknown) {
 let state: AppState = initial;
 const listeners = new Set<() => void>();
 let client: DaemonClient | null = null;
-const subscriptions = new Map<string, Promise<RpcResult<"threads.subscribe">>>();
+const subscriptions = new Map<string, { pending: Promise<RpcResult<"threads.subscribe">>; messagesReady: boolean }>();
 
 export function set(patch: Partial<AppState> | ((s: AppState) => Partial<AppState>)) {
   state = { ...state, ...(typeof patch === "function" ? patch(state) : patch) };
@@ -582,11 +582,12 @@ function followThread(c: DaemonClient, threadId: string) {
   const known = subscriptions.get(threadId);
   if (known) return known;
   const pending = c.call("threads.subscribe", { threadId });
-  subscriptions.set(threadId, pending);
+  const subscription = { pending, messagesReady: false };
+  subscriptions.set(threadId, subscription);
   pending.catch(() => {
-    if (subscriptions.get(threadId) === pending) subscriptions.delete(threadId);
+    if (subscriptions.get(threadId) === subscription) subscriptions.delete(threadId);
   });
-  return pending;
+  return subscription;
 }
 
 function releaseThread(threadId: string) {
@@ -1050,6 +1051,9 @@ function applyToMessages(events: MessageEvent[]) {
     const messages = { ...s.messages };
     for (const e of events) {
       const threadId = e.type === "message.created" ? e.message.threadId : e.threadId;
+      // After reconnect, part indexes can skip parts missing from the cache.
+      // The first history response includes all events up to that response.
+      if (!subscriptions.get(threadId)?.messagesReady) continue;
       const current = messages[threadId];
       if (current) messages[threadId] = applyMessageEvent(current, e);
     }
@@ -1165,7 +1169,8 @@ export async function loadThread(threadId: string) {
   if (thread?.status !== "error" && state.turnErrors[threadId]) set((s) => ({ turnErrors: { ...s.turnErrors, [threadId]: undefined } }));
   try {
     const c = rpc();
-    await followThread(c, threadId);
+    const subscription = followThread(c, threadId);
+    await subscription.pending;
     if (!current()) return;
     // With the tools closed too: their button counts the changes.
     if (threadId === state.activeThreadId) void refreshGit(threadId);
@@ -1175,6 +1180,7 @@ export async function loadThread(threadId: string) {
         if (!current()) return;
         // These messages have it already.
         written.flush();
+        subscription.messagesReady = true;
         set((s) => ({ messages: { ...s.messages, [threadId]: messages } }));
       }),
       c.call("threads.queue", { threadId }).then((queue) => {
@@ -1404,7 +1410,8 @@ async function createThread(text: string, onPhase: (phase: SendPhase) => void): 
   const waiting = !state.activeThreadId && !state.activeComparisonId && !state.den && state.activeProjectId === target;
   set((s) => ({ threads: upsert(s.threads, thread), messages: { ...s.messages, [thread.id]: [] }, ...(waiting ? { activeThreadId: thread.id } : {}) }));
   touchThread(thread.id);
-  void followThread(source, thread.id);
+  // A newly created thread already has its complete, empty history.
+  followThread(source, thread.id).messagesReady = true;
   evictInactiveThreads();
   return thread.id;
 }
