@@ -1,5 +1,5 @@
 import type { ModelOption, ProviderAvailability } from "@yume/protocol";
-import { CliProvider, contentToText, safeJson, truncate, type AcpSupport, type Invocation, type LineParser } from "./cli-provider.ts";
+import { CliProvider, contentToText, safeJson, type AcpSupport, type Invocation, type LineParser } from "./cli-provider.ts";
 import { captureOutput, resolveCommand } from "./process.ts";
 import { classifyTool } from "./tools.ts";
 import { readTokens } from "./tokens.ts";
@@ -87,10 +87,16 @@ export function parseCursorModels(out: string): ModelOption[] {
   return models;
 }
 
+/** Errors from the CLI before it sends a prompt. */
+export function cursorAuthRequired(message: string): boolean {
+  return /^(?:(?:error|fatal):\s*)?(?:authentication (?:is )?required|not (?:logged|signed) in|please (?:log|sign) in|no api key (?:provided|found))\b/i.test(message.trim());
+}
+
 type ToolCallPayload = Record<string, { args?: Record<string, unknown>; result?: { success?: unknown; error?: unknown; rejected?: unknown } }>;
 
 export class CursorStreamParser implements LineParser {
   private openTools = new Set<string>();
+  private submitted = false;
 
   push(line: string): ProviderEvent[] {
     const obj = safeJson(line);
@@ -107,6 +113,10 @@ export class CursorStreamParser implements LineParser {
         if (obj.subtype === "delta" && typeof obj.text === "string" && obj.text) out.push({ type: "reasoning.delta", text: obj.text });
         break;
       case "assistant": {
+        if (!this.submitted) {
+          this.submitted = true;
+          out.push({ type: "submitted" });
+        }
         // Only deltas (timestamp_ms present, model_call_id absent) carry new text.
         if (!("timestamp_ms" in obj) || "model_call_id" in obj) break;
         const text = contentToText((obj.message as { content?: unknown } | undefined)?.content);
@@ -129,11 +139,14 @@ export class CursorStreamParser implements LineParser {
           const result = call?.result ?? {};
           const failure = result.error ?? result.rejected;
           const value = failure ?? result.success;
-          out.push({ type: "tool.end", toolId, output: value == null ? undefined : truncate(toolOutput(value)), isError: failure != null });
+          out.push({ type: "tool.end", toolId, output: value == null ? undefined : toolOutput(value), isError: failure != null, unconfirmed: result.rejected != null });
         }
         break;
       }
       case "result": {
+        const failed = obj.is_error || obj.subtype === "error";
+        const detail = typeof obj.result === "string" && obj.result ? obj.result : "turn failed";
+        if (failed && cursorAuthRequired(detail)) return [{ type: "error", message: `Cursor Agent: ${detail}` }];
         out.push({
           type: "usage",
           usage: {
@@ -141,9 +154,7 @@ export class CursorStreamParser implements LineParser {
             durationMs: typeof obj.duration_ms === "number" ? obj.duration_ms : undefined,
           },
         });
-        if (obj.is_error || obj.subtype === "error") {
-          out.push({ type: "error", message: `Cursor Agent: ${typeof obj.result === "string" && obj.result ? obj.result : "turn failed"}` });
-        }
+        if (failed) out.push({ type: "error", message: `Cursor Agent: ${detail}` });
         break;
       }
       case "error":
@@ -154,7 +165,7 @@ export class CursorStreamParser implements LineParser {
   }
 
   end(): ProviderEvent[] {
-    const out: ProviderEvent[] = [...this.openTools].map((toolId) => ({ type: "tool.end" as const, toolId, isError: true, output: "Interrupted" }));
+    const out: ProviderEvent[] = [...this.openTools].map((toolId) => ({ type: "tool.end" as const, toolId, isError: true, output: "Interrupted", unconfirmed: true }));
     this.openTools.clear();
     return out;
   }

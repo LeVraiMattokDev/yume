@@ -1,4 +1,5 @@
-import type { ModelUsage, QuotaWindow, QuotaWindowKind, UsagePeriod, UsageReport } from "@yume/protocol";
+import type { LocalUsage, ModelUsage, ProviderUsage, QuotaWindow, QuotaWindowKind, UsagePeriod, UsageReport } from "@yume/protocol";
+import type { Messages } from "../i18n/en.ts";
 
 export const PERIODS: UsagePeriod[] = ["24h", "7d", "30d", "90d", "all"];
 
@@ -41,6 +42,26 @@ export function quotaPace(w: QuotaWindow, now = Date.now()): QuotaPace | null {
 const AGENTS = ["claude-code", "codex", "gemini", "cursor", "antigravity", "mistral-vibe"];
 
 export const agentColor = (id: string) => (AGENTS.includes(id) ? `var(--agent-${id})` : "var(--color-ink-mute)");
+
+const rank = (id: string) => (AGENTS.includes(id) ? AGENTS.indexOf(id) : AGENTS.length);
+
+/** The cards of the Limits view, always in the same order: agents that report no limits come last. */
+export const limitsOrder = (usage: ProviderUsage[]): ProviderUsage[] =>
+  usage.toSorted((a, b) => Number(a.status === "unsupported") - Number(b.status === "unsupported") || rank(a.providerId) - rank(b.providerId));
+
+/** What one agent did in Yume: "4 requests, 290k tokens (3 without a token count)". */
+export function localText(t: Messages["usage"], week: LocalUsage, formatCount: (n: number) => string, formatTokens: (n: number) => string): string {
+  if (!week.turns) return t.none;
+  const turns = t.turns(formatCount(week.turns), week.turns);
+  const unmeasured = week.unmeasured ?? 0;
+  if (unmeasured >= week.turns) return t.noTokenCount(turns);
+  const tokens = totalTokens(week);
+  const text = t.localWeek(turns, formatTokens(tokens), tokens);
+  return unmeasured ? t.partTokenCount(text, formatCount(unmeasured)) : text;
+}
+
+/** Why a card shows no limits. Cursor has some, which only its own terminal app shows. */
+export const noLimitsText = (t: Messages["usage"], providerId: string) => (providerId === "cursor" ? t.cursorLimits : t.unavailable);
 
 /** Tokens and what they cost; a null cost with tokens has no known price. */
 export interface Amount {
@@ -85,7 +106,6 @@ export interface UsageSummary extends Amount, Required<Tokens> {
 export function summarize(report: UsageReport, hidden: string[]): UsageSummary {
   const models = report.models.filter((m) => !hidden.includes(m.providerId));
   const sum = (key: keyof Tokens) => models.reduce((n, m) => n + m[key], 0);
-  const rank = (id: string) => (AGENTS.includes(id) ? AGENTS.indexOf(id) : AGENTS.length);
   const agents = report.agents
     .filter((a) => !hidden.includes(a.providerId))
     .map(({ providerId: id, turns }): AgentUsage => {

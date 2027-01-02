@@ -77,6 +77,7 @@ export class MockProvider implements ProviderAdapter {
         ctx.emit({ type: "compaction", status: "done", beforeTokens: held, afterTokens: base + 6_400 });
         return;
       }
+      ctx.emit({ type: "submitted" });
       hold(held + 1_200);
       withContext(ctx, !ctx.sessionId, false);
       const say = async (text: string) => {

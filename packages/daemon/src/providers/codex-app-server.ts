@@ -222,9 +222,10 @@ export class CodexItemMapper {
         const category: ToolCategory = kinds.size === 1 && kinds.has("read") ? "read" : kinds.size && [...kinds].every((k) => k === "search" || k === "listFiles") ? "search" : "command";
         this.tool(id, "shell", `Run · ${short(command)}`, category, { command, cwd: item.cwd });
         if (completed) {
-          const failed = item.status === "failed" || item.status === "declined" || (typeof item.exitCode === "number" && item.exitCode !== 0);
+          const unconfirmed = ["declined", "rejected", "skipped"].includes(item.status);
+          const failed = item.status === "failed" || unconfirmed || (typeof item.exitCode === "number" && item.exitCode !== 0);
           const output = typeof item.aggregatedOutput === "string" ? item.aggregatedOutput : item.status === "declined" ? "Declined" : undefined;
-          this.end(id, { output: output === undefined ? undefined : truncate(output), isError: failed });
+          this.end(id, { output: output === undefined || category === "command" ? output : truncate(output), isError: failed, unconfirmed });
         }
         return;
       }
@@ -274,7 +275,7 @@ export class CodexItemMapper {
     this.emit({ type: "tool.start", toolId: id, name, title, category, input, ...(diff ? { diff } : {}) });
   }
 
-  private end(id: string, e: { output?: string; isError?: boolean; diff?: string }) {
+  private end(id: string, e: Omit<Extract<ProviderEvent, { type: "tool.end" }>, "type" | "toolId">) {
     const t = this.tools.get(id);
     if (!t || t.done) return;
     t.done = true;
@@ -283,7 +284,7 @@ export class CodexItemMapper {
 
   /** Closes tools left open (interrupted or failed turn). */
   closeOpenTools(reason: string) {
-    for (const [id, t] of this.tools) if (!t.done) this.end(id, { output: reason, isError: true });
+    for (const [id, t] of this.tools) if (!t.done) this.end(id, { output: reason, isError: true, unconfirmed: true });
   }
 }
 
@@ -501,6 +502,7 @@ export async function runCodexAppServerTurn(ctx: TurnContext, opts: CodexAppServ
       ];
       // `effort`: one of the levels the model advertises (null leaves Codex's own setting).
       const started = await conn.request<Json>("turn/start", { threadId, input, ...(ctx.effort ? { effort: ctx.effort } : {}) });
+      ctx.emit({ type: "submitted" });
       turnId = String(started.turn?.id ?? "") || null;
       mapper.setTurn(turnId);
     }
