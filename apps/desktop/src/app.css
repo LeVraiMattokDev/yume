@@ -827,14 +827,33 @@ body:has([data-panel-approvals]) .yume-backdrop:has(> .yume-panel) {
   background-color: var(--color-cloud);
   border-radius: var(--radius-control);
 
+  /* Paint the bubble outside the message box so the text keeps the position
+     and width it has on the solid background: switching never reflows. */
   &[data-message] {
+    position: relative;
+    isolation: isolate;
+    background-color: transparent;
+  }
+
+  &[data-message]::before {
+    content: "";
+    position: absolute;
+    inset: -0.75rem -1rem;
+    z-index: -1;
     border-radius: var(--radius-bubble);
-    padding: 0.75rem 1rem;
+    background-color: var(--color-cloud);
+    pointer-events: none;
   }
 
   &:not([data-message]) {
     box-shadow: 0 0 0 0.5rem var(--color-cloud);
   }
+}
+
+/* Comparison columns space messages by 1rem: keep the old 0.5rem reach there
+   so two neighbouring reply bubbles never touch. */
+[data-chat-background="sky"] .comparison-sheet .chat-messages > [data-message]:not([data-steered], :has(> .user-message))::before {
+  inset-block: -0.5rem;
 }
 
 [data-chat-background="sky"] .user-message :is(.message-actions, [role="alertdialog"]) {

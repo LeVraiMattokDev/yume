@@ -2162,14 +2162,17 @@ async function commitChecks(page) {
     return getComputedStyle(footer).backgroundColor === "rgba(0, 0, 0, 0)" &&
       composer && footer.getBoundingClientRect().bottom - composer.getBoundingClientRect().bottom >= 8;
   }), "The sky composer lost its bottom gap");
-  check(await background(reply) === paper, "The reply lost its paper over the sky");
+  check(await reply.evaluate((el) => getComputedStyle(el, "::before").backgroundColor) === paper, "The reply lost its paper over the sky");
   check(await reply.evaluate((el) => {
-    const style = getComputedStyle(el);
+    const style = getComputedStyle(el, "::before");
     const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
-    return parseFloat(style.paddingInlineStart) >= rem && parseFloat(style.paddingTop) >= 0.75 * rem;
+    return -parseFloat(style.left) >= rem && -parseFloat(style.top) >= 0.75 * rem;
   }), "Sky replies need room around the text and tool rows");
+  const replyText = (el) => { const r = el.querySelector(".group\\/msg") ?? el.firstElementChild; const b = r.getBoundingClientRect(); return [b.left, b.width]; };
+  const skyText = await reply.evaluate(replyText);
   await page.getByRole("radio", { name: "Solid color" }).click();
   check(await background(sheet) === paper, "The solid chat background was not restored");
+  check(await reply.evaluate((el, [left, width]) => { const r = el.querySelector(".group\\/msg") ?? el.firstElementChild; const b = r.getBoundingClientRect(); return Math.abs(b.left - left) < 0.5 && Math.abs(b.width - width) < 0.5; }, skyText), "Switching the chat background moved the reply text");
   const rail = page.locator(".clairiere > :first-child");
   for (const theme of ["day", "sunrise", "sunset", "dusk", "mist"]) {
     await page.locator(`#settings-appearance [data-radio="${theme}"]`).click();
