@@ -807,6 +807,40 @@ body:has([data-panel-approvals]) .yume-backdrop:has(> .yume-panel) {
   --color-ember-ink: color-mix(in srgb, var(--color-ember) 10%, var(--sky-text));
 }
 
+/* The header takes the whole chat panel and sticks to the top: no floating
+   rounded band, no margin of sky around it. It carries the sidebar veil.
+   The sheet grows into the margins around it (negative margins), and the
+   transcript gets the same amount back as padding, so messages stay where
+   they are on the solid background. */
+[data-chat-background="sky"] .clairiere > main > .conversation-sheet {
+  margin-top: -0.75rem;
+  margin-right: -0.75rem;
+  height: calc(100% + 0.75rem);
+  border-start-start-radius: 0;
+  border-start-end-radius: 0;
+}
+
+[data-chat-background="sky"] .clairiere .conversation-sheet .yume-scroll {
+  padding-top: 0.75rem;
+  padding-right: 0.75rem;
+}
+
+@media (max-width: 767px), (max-height: 500px) and (pointer: coarse) {
+  [data-chat-background="sky"] main .conversation-sheet {
+    margin: calc(-1 * max(0.375rem, var(--safe-top))) calc(-1 * max(0.375rem, var(--safe-right))) 0 calc(-1 * max(0.375rem, var(--safe-left)));
+    height: calc(100% + max(0.375rem, var(--safe-top)));
+    padding-right: 0;
+    border-start-start-radius: 0;
+    border-start-end-radius: 0;
+  }
+
+  [data-chat-background="sky"] .conversation-sheet .yume-scroll {
+    padding-top: max(0.375rem, var(--safe-top));
+    padding-right: max(0.375rem, var(--safe-right));
+    padding-left: max(0.375rem, var(--safe-left));
+  }
+}
+
 /* Keep messages on theme paper. */
 [data-chat-background="sky"] .chat-sheet {
   background-color: transparent;
@@ -854,6 +888,27 @@ body:has([data-panel-approvals]) .yume-backdrop:has(> .yume-panel) {
    so two neighbouring reply bubbles never touch. */
 [data-chat-background="sky"] .comparison-sheet .chat-messages > [data-message]:not([data-steered], :has(> .user-message))::before {
   inset-block: -0.5rem;
+}
+
+/* The bubble reaches 0.75rem above and below its message (0.5rem in comparison
+   columns). Rows are spaced by 1.5rem (1rem in comparison columns), so give
+   back the reach when another message follows, keeping at least 0.5rem of sky
+   between painted surfaces. (:has() cannot nest, so the next row is only
+   checked for not being a steered notice.) */
+[data-chat-background="sky"] .chat-messages > [data-message]:not([data-steered], :has(> .user-message)):has(+ [data-message]:not([data-steered])) {
+  margin-bottom: 2rem;
+}
+
+[data-chat-background="sky"] .comparison-sheet .chat-messages > [data-message]:not([data-steered], :has(> .user-message)):has(+ [data-message]:not([data-steered])) {
+  margin-bottom: 1.5rem;
+}
+
+/* On touch the user message actions sit under the bubble and reach 1rem below
+   their row, which holds them with a negative margin. */
+@media (pointer: coarse) {
+  [data-chat-background="sky"] .chat-messages > [data-message]:has(> .user-message):has(+ [data-message]:not([data-steered])) {
+    margin-bottom: 2.25rem;
+  }
 }
 
 [data-chat-background="sky"] .user-message :is(.message-actions, [role="alertdialog"]) {

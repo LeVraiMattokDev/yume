@@ -2184,10 +2184,10 @@ async function commitChecks(page) {
     check(await sheet.evaluate((el) => {
       const main = el.closest("main");
       const strip = getComputedStyle(main, "::before");
-      return strip.content === "none" && parseFloat(getComputedStyle(el).borderTopLeftRadius) > 0 &&
+      return strip.content === "none" && parseFloat(getComputedStyle(el).borderTopLeftRadius) === 0 &&
         getComputedStyle(el).backgroundColor === "rgba(0, 0, 0, 0)" &&
         getComputedStyle(main.parentElement, "::before").maskImage === "none";
-    }), `${theme}: keep sky clear around the rounded sheet`);
+    }), `${theme}: keep sky clear around the sheet, whose header is square and flush`);
     await page.getByRole("radio", { name: "Solid color" }).click();
     check(solid.startsWith("rgb(") && await background(rail) === solid && await background(header) === await background(sheet), `${theme}: solid surfaces were not restored`);
   }
