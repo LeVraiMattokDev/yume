@@ -962,6 +962,11 @@ export const de: Messages = {
   settings: {
     title: "Einstellungen",
     general: "Allgemein",
+    appearance: "Darstellung",
+    chatBackground: "Chat-Hintergrund",
+    chatBackgroundHint: "Denselben Himmel wie auf der Seite „Neuer Thread“ verwenden.",
+    solidColor: "Einfarbig",
+    themeSky: "Himmel",
     language: "Sprache",
     agents: "Agenten",
     showAgent: (label) => `${label} anzeigen`,

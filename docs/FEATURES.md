@@ -52,7 +52,7 @@ Everything Yume does, in detail. The [README](../README.md) has the short versio
 - **Settings.** One pane per subject: language, sky and chats folder; the agents you use and what a new thread starts with; saved prompts; shortcuts; connection, MCP servers and phone; updates.
 - **Four languages.** English (default), French, German and Spanish. One typed file per language; a missing key fails the build.
 - **What's new.** After every update (installer or in-app updater), a small popup lists what changed, even before the daemon answers. It counts as seen once dismissed. It can be reopened from Settings.
-- **Five themes.** **Blue Sky** (default), **Sunrise**, **Sunset**, **Dusk** and **Mist**, picked under Theme in Settings. Matte gouache, no neon. The logo always keeps its original blue.
+- **Five themes.** **Blue Sky** (default), **Sunrise**, **Sunset**, **Dusk** and **Mist**, picked in Settings > Appearance. Choose Solid color for the usual chat background or Theme sky to see the New thread painting behind your messages. The logo always keeps its original blue.
 - **Made for Yume.** Its own icon set, short animations that follow the trigger (and stop with reduced motion), and confirmations shown in place, never in a browser dialog.
 
 ## Bakus (beta)

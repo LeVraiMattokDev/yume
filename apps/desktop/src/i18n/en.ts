@@ -919,6 +919,11 @@ export const en = {
   settings: {
     title: "Settings",
     general: "General",
+    appearance: "Appearance",
+    chatBackground: "Chat background",
+    chatBackgroundHint: "Use the same sky as the New thread screen.",
+    solidColor: "Solid color",
+    themeSky: "Theme sky",
     language: "Language",
     agents: "Agents",
     showAgent: (label: string) => `Show ${label}`,

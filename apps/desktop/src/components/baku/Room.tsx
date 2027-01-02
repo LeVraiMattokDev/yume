@@ -105,7 +105,7 @@ function Room({ baku, thread }: { baku: Baku; thread: Thread }) {
   );
 
   return (
-    <section ref={area} className={cx("flex h-full min-h-0 overflow-hidden rounded-panel bg-cloud text-ink shadow-[var(--shadow-ink-lg)]", !wide && "flex-col")}>
+    <section ref={area} className={cx("flex h-full min-h-0 overflow-hidden rounded-panel chat-sheet bg-cloud text-ink shadow-[var(--shadow-ink-lg)]", !wide && "flex-col")}>
       {width > 0 && !wide && (
         <Header baku={baku} thread={thread} stacked={stacked}>
           {tabs}
@@ -119,7 +119,7 @@ function Room({ baku, thread }: { baku: Baku; thread: Thread }) {
       )}
       {width > 0 && wide && <SplitHandle axis="x" container={area} split={split} label={t.baku.room.resize} />}
       {width > 0 && (wide || !chat) && (
-        <aside className={cx("flex min-h-0 min-w-0 flex-1 flex-col", wide && "min-w-[380px] border-l border-cloud-line")} aria-label={t.baku.room.views[shown]}>
+        <aside className={cx("bg-cloud flex min-h-0 min-w-0 flex-1 flex-col", wide && "min-w-[380px] border-l border-cloud-line")} aria-label={t.baku.room.views[shown]}>
           {wide && <div className="flex h-15 shrink-0 items-center border-b border-cloud-line px-4">{tabs}</div>}
           <div key={shown} className="yume-tool-in relative min-h-0 flex-1">
             {shown === "screen" ? (
@@ -190,7 +190,7 @@ function Header({ baku, thread, stacked, children }: { baku: Baku; thread: Threa
   };
 
   return (
-    <header className="shrink-0 border-b border-cloud-line">
+    <header className="bg-cloud shrink-0 border-b border-cloud-line">
       <div className="flex h-15 items-center gap-3 pr-3 pl-5 phone:gap-2 phone:pl-2">
         <BackButton className="text-ink-soft" />
         <BakuFace look={baku.look} mood={mood} size={42} />

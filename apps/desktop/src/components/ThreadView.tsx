@@ -71,8 +71,8 @@ export function ThreadView({ thread }: { thread: Thread }) {
   }, []);
 
   return (
-    <section ref={section} className="conversation-sheet flex h-full min-h-0 flex-col overflow-hidden rounded-panel bg-cloud shadow-[var(--shadow-ink-lg)]">
-      <header className="flex items-center gap-4 border-b border-cloud-line px-7 pt-5 pb-4 @max-md/sheet:gap-1 @max-md/sheet:px-4 @max-md/sheet:py-3 phone:gap-1 phone:px-2 phone:pt-2 phone:pb-2">
+    <section ref={section} className="chat-sheet conversation-sheet flex h-full min-h-0 flex-col overflow-hidden rounded-panel bg-cloud shadow-[var(--shadow-ink-lg)]">
+      <header className="bg-cloud flex items-center gap-4 border-b border-cloud-line px-7 pt-5 pb-4 @max-md/sheet:gap-1 @max-md/sheet:px-4 @max-md/sheet:py-3 phone:gap-1 phone:px-2 phone:pt-2 phone:pb-2">
         <BackButton className="text-ink-soft" />
         <div className="min-w-0 flex-1">
           <Title thread={thread} editing={renaming} setEditing={setRenaming} />

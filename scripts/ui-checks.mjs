@@ -1959,6 +1959,25 @@ async function commitChecks(page) {
   await context.close();
 }
 
+// The sheet changes under Settings, while replies keep their original paper.
+{
+  const { context, page } = await open("en");
+  await page.getByRole("navigation").getByRole("button", { name: /^xterm\.js terminal panel/ }).first().click();
+  const sheet = page.locator(".conversation-sheet");
+  const reply = sheet.locator(".chat-messages > [data-message]").nth(1);
+  const background = (item) => item.evaluate((el) => getComputedStyle(el).backgroundColor);
+  const paper = await background(sheet);
+  await reply.waitFor();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("tab", { name: "Appearance" }).click();
+  await page.getByRole("radio", { name: "Theme sky" }).click();
+  check(await background(sheet) !== paper, "The chat did not reveal the sky");
+  check(await background(reply) === paper, "The reply lost its paper over the sky");
+  await page.getByRole("radio", { name: "Solid color" }).click();
+  check(await background(sheet) === paper, "The solid chat background was not restored");
+  await context.close();
+}
+
 // The device preference survives a reload and is shared with the narrow shell.
 {
   const { context, page } = await open("en");
@@ -1967,6 +1986,7 @@ async function commitChecks(page) {
   const widget = page.getByRole("switch", { name: "Moon phase widget" });
   check((await moon.count()) === 0, "Moon visible on a fresh install");
   await settings.click();
+  await page.getByRole("tab", { name: "Appearance" }).click();
   await widget.click();
   await page.reload();
   await settings.waitFor();
@@ -1979,6 +1999,7 @@ async function commitChecks(page) {
   check(await moon.isVisible(), "Moon missing from the phone list");
   await page.setViewportSize({ width: 1440, height: 900 });
   await settings.click();
+  await page.getByRole("tab", { name: "Appearance" }).click();
   await widget.click();
   await page.keyboard.press("Escape");
   await settings.waitFor();

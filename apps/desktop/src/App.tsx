@@ -122,6 +122,7 @@ export function App() {
   const t = useT();
   const [windowWidth, setWindowWidth] = useState(() => window.innerWidth);
   const theme = useApp((s) => s.theme);
+  const chatBackground = useApp((s) => s.chatBackground);
   const screen = useLingering(useApp((s) => s.screen));
   const mcp = usePresence(mcpOpen);
   const image = useLingering(useApp((s) => s.image));
@@ -342,7 +343,7 @@ export function App() {
 
   return (
     // Clip, not hidden: the sky is wider than a phone, and WebKit slides what is hidden as a field takes the focus.
-    <div className="relative h-full overflow-clip">
+    <div data-chat-background={chatBackground} className="relative h-full overflow-clip">
       <Sky theme={theme} shade={bootState === "ready" ? shade : 0} />
       <div className="relative h-full">
         {bootState === "resolving" ? (

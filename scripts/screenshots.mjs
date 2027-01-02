@@ -104,12 +104,29 @@ const thread = (page, title) => page.getByRole("navigation").getByRole("button",
 {
   const page = await open("dusk");
   await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("tab", { name: "Appearance" }).click();
   await page.getByRole("switch", { name: "Moon phase widget" }).click();
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: /^Moon:/ }).click();
   await page.getByRole("dialog", { name: "Moon" }).waitFor();
   await page.mouse.move(0, 0);
   await shot(page, "42-moon");
+  await page.context().close();
+}
+
+// The same open thread before and after switching to the painted sky.
+for (const theme of ["day", "dusk"]) {
+  const page = await open(theme);
+  await thread(page, "xterm.js terminal panel");
+  await page.locator(".chat-messages [data-message]").first().waitFor();
+  await shot(page, `74-chat-solid-${theme}`);
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("tab", { name: "Appearance" }).click();
+  await page.getByRole("radio", { name: "Theme sky" }).click();
+  if (theme === "day") await shot(page, "75-appearance");
+  await page.keyboard.press("Escape");
+  await page.mouse.move(0, 0);
+  await shot(page, `76-chat-sky-${theme}`);
   await page.context().close();
 }
 

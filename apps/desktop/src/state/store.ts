@@ -99,7 +99,7 @@ export const NO_PROJECT = "__no_project__";
 
 /** `artifact`: the one the open thread shows, on a phone, which has no tools panel to put it beside. */
 export type Screen = "settings" | "usage" | "whatsNew" | "contributors" | "artifacts" | "artifact";
-export type SettingsPane = "general" | "agents" | "prompts" | "shortcuts" | "connection" | "about";
+export type SettingsPane = "general" | "appearance" | "agents" | "prompts" | "shortcuts" | "connection" | "about";
 
 export interface AppState {
   boot: "resolving" | "no-daemon" | "ready";
@@ -175,6 +175,7 @@ export interface AppState {
   /** Project picker of the home screen: its list, or the form to add one. */
   projectPicker: "list" | "add" | null;
   theme: Theme;
+  chatBackground: "solid" | "sky";
   showMoonPhase: boolean;
   /** Queue on Enter while the agent is busy. Local to this app, like the other keyboard settings. */
   enterQueues: boolean;
@@ -291,6 +292,7 @@ const initial: AppState = {
   justArchived: null,
   projectPicker: null,
   theme: readTheme(),
+  chatBackground: readJson<unknown>("yume.chatBackground", null) === "sky" ? "sky" : "solid",
   showMoonPhase: readJson<unknown>("yume.showMoonPhase", false) === true,
   enterQueues: readJson<unknown>("yume.enterQueues", false) === true,
   settings: null,
@@ -2126,6 +2128,11 @@ export function setEnterQueues(enterQueues: boolean) {
 export function setShowMoonPhase(showMoonPhase: boolean) {
   writeJson("yume.showMoonPhase", showMoonPhase);
   set({ showMoonPhase });
+}
+
+export function setChatBackground(chatBackground: AppState["chatBackground"]) {
+  writeJson("yume.chatBackground", chatBackground);
+  set({ chatBackground });
 }
 
 export function setTheme(theme: Theme) {

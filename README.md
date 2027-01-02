@@ -27,7 +27,7 @@ Yume (夢, "dream") drives your coding agents from one interface: **Claude Code*
 - **Bakus (beta).** Small bots with their own web browser, for the dull hours of the web. [Meet them](docs/FEATURES.md#bakus-beta).
 - **Open to assistants.** Another assistant can drive Yume over MCP. [Connect one](docs/MCP.md).
 
-The [full feature list](docs/FEATURES.md) also covers dictation, usage and limits, the Moon phase widget, themes, languages and shortcuts.
+The [full feature list](docs/FEATURES.md) also covers dictation, usage and limits, the Moon phase widget, themes, chat backgrounds, languages and shortcuts.
 
 | | |
 | --- | --- |

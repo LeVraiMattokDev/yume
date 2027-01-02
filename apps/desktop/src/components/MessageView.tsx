@@ -254,10 +254,10 @@ function UserMessage({ message, rewind }: { message: Message; rewind?: RewindOpt
   const origin = message.parts.find((p) => p.kind === "origin");
   if (origin) return <SentBy origin={origin} text={text} />;
   return (
-    <div className="space-y-2">
+    <div className="user-message space-y-2">
       {/* A finger hovers over nothing: the actions stay in view, under the words instead of beside them. */}
       <div className="group/msg flex items-end justify-end gap-1 pointer-coarse:flex-col-reverse">
-        <div className="flex shrink-0 items-center gap-1 opacity-0 transition-opacity group-hover/msg:opacity-100 has-[:focus-visible]:opacity-100 pointer-coarse:-mb-4 pointer-coarse:opacity-100">
+        <div className="message-actions flex shrink-0 items-center gap-1 opacity-0 transition-opacity group-hover/msg:opacity-100 has-[:focus-visible]:opacity-100 pointer-coarse:-mb-4 pointer-coarse:opacity-100">
           {text && <CopyButton text={text} label={t.message.copyMessage} />}
           {rewind && !confirming && (
             <button

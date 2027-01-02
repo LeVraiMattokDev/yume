@@ -722,6 +722,34 @@ body:has([data-panel-approvals]) .yume-backdrop:has(> .yume-panel) {
   scrollbar-color: rgb(255 255 255 / 0.2) transparent;
 }
 
+/* Reveal the same window painting as New thread. Keep text on theme paper.
+   Spread the paper into the gaps so switching never reflows the transcript. */
+[data-chat-background="sky"] .chat-sheet {
+  background-color: color-mix(in srgb, var(--color-cloud) 25%, transparent);
+}
+
+/* Dimming a comparison result would also dim its paper over the painting. */
+[data-chat-background="sky"] .chat-sheet[data-contender] {
+  opacity: 1;
+}
+
+[data-chat-background="sky"] .chat-messages > :not(:has(> .user-message)) {
+  --jump-base: var(--color-cloud);
+  background-color: var(--color-cloud);
+  border-radius: var(--radius-control);
+  box-shadow: 0 0 0 0.5rem var(--color-cloud);
+}
+
+[data-chat-background="sky"] .user-message :is(.message-actions, [role="alertdialog"]) {
+  background-color: var(--color-cloud);
+  border-radius: var(--radius-chip);
+}
+
+[data-chat-background="sky"] .thread-footer {
+  background-color: var(--color-cloud);
+  border-radius: var(--radius-bubble) var(--radius-bubble) 0 0;
+}
+
 /* A painted sky fades in over the one before (first paint, theme change) */
 .yume-sky-in {
   animation: yume-sky-in 700ms var(--ease-drift) both;
@@ -799,7 +827,7 @@ body:has([data-panel-approvals]) .yume-backdrop:has(> .yume-panel) {
 @keyframes yume-jump {
   0%,
   60% {
-    background-color: color-mix(in srgb, var(--color-sky-ink) 12%, transparent);
+    background-color: color-mix(in srgb, var(--color-sky-ink) 12%, var(--jump-base, transparent));
     box-shadow: 0 0 0 12px color-mix(in srgb, var(--color-sky-ink) 12%, transparent);
   }
 }

@@ -76,12 +76,13 @@ export function CompareColumn({ comparison, thread, place, changes, path, fastes
       style={{ animationDelay: `${place * 70}ms`, animationFillMode: "backwards" }}
       className={cx(
         "yume-enter flex min-h-0 min-w-[280px] flex-1 snap-start flex-col overflow-hidden rounded-panel bg-cloud shadow-[var(--shadow-ink-sm)] transition-opacity duration-300",
+        path === null && "chat-sheet",
         kept && "ring-2 ring-leaf/70",
         outcome && "opacity-80 focus-within:opacity-100 hover:opacity-100",
       )}
     >
       <div aria-hidden className="h-[3px] shrink-0" style={{ background: agentColor(thread.providerId) }} />
-      <header className="px-5 pt-4 pb-2">
+      <header className="bg-cloud px-5 pt-4 pb-2">
         <div className="flex items-center gap-3">
           {kept ? <Moon size={30} className="yume-result" /> : <Phase place={place} size={30} className="text-sky-ink" />}
           <div className="min-w-0 flex-1">
@@ -104,7 +105,7 @@ export function CompareColumn({ comparison, thread, place, changes, path, fastes
         <ContenderDiff comparisonId={comparison.id} threadId={thread.id} path={path} change={changes?.files?.find((f) => f.path === path)} />
       )}
 
-      <footer className="px-4 pt-2 pb-4">
+      <footer className="bg-cloud px-4 pt-2 pb-4">
         <QueueStrip threadId={thread.id} />
         {changes?.files === null && <p className="px-1 pb-2 text-xs text-ink-mute">{t.compare.branchGone}</p>}
         {error && (
@@ -260,7 +261,7 @@ function Replies({ thread, messages, provider, failed }: { thread: Thread; messa
       className="yume-scroll min-h-0 flex-1 overflow-y-auto [mask-image:linear-gradient(transparent,black_0.75rem,black_calc(100%-0.75rem),transparent)] [overflow-anchor:none]"
     >
       {/* A step smaller than in a thread: a column is narrow. */}
-      <div className="space-y-4 px-5 py-3 text-sm [--text-md:var(--text-sm)]">
+      <div className="chat-messages space-y-4 px-5 py-3 text-sm [--text-md:var(--text-sm)]">
         {messages?.slice(1).map((m, i) => (
           <MessageView key={m.id} message={m} entering={i + 1 >= before} latest={i + 2 === messages.length} providerLabel={provider} cwd={thread.cwd} />
         ))}
