@@ -1,3 +1,4 @@
+import { redPng as png16 } from "./fixtures/images.ts";
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, sep } from "node:path";
@@ -347,22 +348,19 @@ it("preserves a completed external ToolImage without relying on tool input or ou
   expect(await view(path)).toMatchObject({ kind: "image" });
 });
 
-// A complete 1x1 RGB PNG with 16 bits per channel.
-const png16 = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABEAIAAADA54+dAAAADUlEQVR4nGP4/58BCAAK/AH/E8mFCQAAAABJRU5ErkJggg==", "base64");
-
-it("shows a 16-bit PNG named .jpg from a completed Codex Run file action", async () => {
-  const path = join(dir, "v6f.jpg");
+it.each(["commandExecution", "imageView"])("shows a 16-bit PNG named .jpg from Codex %s", async (type) => {
+  const path = join(mkdtempSync(join(dir, "codex-")), "v6f.jpg");
   const unrelated = join(dir, "unrelated.png");
   writeFileSync(path, png16);
   writeFileSync(unrelated, png);
   const message = store.insertMessage({ threadId, turnId: null, role: "assistant", state: "complete", parts: [] });
   const assembler = new MessageAssembler(message, () => {}, (sources) => storeToolImages(sources, cwd, dataDir, threadId));
   const mapper = new CodexItemMapper(cwd, (e) => assembler.apply(e));
-  mapper.notification("item/completed", { item: {
-    type: "commandExecution", id: "run", command: `cat ${path} && echo ${unrelated}`,
+  mapper.notification("item/completed", { item: type === "imageView" ? { type, id: "image", path } : {
+    type, id: "run", command: `cat ${path} && echo ${unrelated}`,
     commandActions: [{ type: "read", path }, { type: "unknown" }], aggregatedOutput: unrelated, exitCode: 0,
   } });
-  expect(assembler.message.parts[0]).toMatchObject({ name: "shell", category: "command", images: [{ kind: "external", path }] });
+  expect(assembler.message.parts[0]).toMatchObject({ name: type === "imageView" ? "image_view" : "shell", images: [{ kind: "external", path }] });
   store.saveMessage(assembler.message);
   for (const method of ["files.read", "files.view"] as const) {
     const read = (path: string) => handlers[method]({ threadId, path }, owner);
@@ -389,4 +387,17 @@ it("limits extensionless tool image references to raster bytes even after replac
   await expect(view(path)).resolves.toMatchObject({ kind: "image" });
   writeFileSync(path, "private");
   await expect(view(path)).rejects.toThrow();
+});
+
+it.each([
+  ["video", "clip.mp4", "\0\0\0\x18ftypisom"],
+  ["audio", "voice.wav", "RIFF0000WAVE"],
+])("allows the local owner to open a verified %s with a system app", async (kind, name, header) => {
+  const path = join(dir, name);
+  writeFileSync(path, header);
+  message(path);
+  expect(await view(path)).toMatchObject({ kind, canOpen: true });
+  launch.mockClear();
+  await handlers["files.system"]({ threadId, path, action: "open" }, owner);
+  expect(launch).toHaveBeenCalledOnce();
 });

@@ -222,12 +222,16 @@ export function rasterType(bytes: Buffer) {
 }
 
 /** Keep existing project-only formats such as SVG, but never guess a raster MIME from a suffix. */
+export function previewImageType(bytes: Buffer, hint?: string) {
+  return rasterType(bytes) ?? (hint && !rasterMimes.has(hint) ? hint : undefined);
+}
+
 export async function previewType(handle: FileHandle, size: number, path: string) {
   const hint = fileType(path);
   if (hint?.kind === "binary") return hint;
-  const mime = rasterType(await readStart(handle, Math.min(size, 16)));
+  const mime = previewImageType(await readStart(handle, Math.min(size, 16)), hint?.kind === "image" ? hint.mime : undefined);
   if (mime) return { kind: "image" as const, mime };
-  if (hint && rasterMimes.has(hint.mime)) return { kind: "binary" as const, mime: "application/octet-stream" };
+  if (hint?.kind === "image") return { kind: "binary" as const, mime: "application/octet-stream" };
   return hint;
 }
 

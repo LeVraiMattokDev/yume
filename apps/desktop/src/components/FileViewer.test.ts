@@ -1,4 +1,7 @@
-import { createElement } from "react";
+/** @vitest-environment happy-dom */
+import { createRoot } from "react-dom/client";
+import { ToolImagePreview } from "./ToolImagePreview.tsx";
+import { act, createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it, vi } from "vitest";
 import { streamSource } from "../lib/paths.ts";
@@ -8,7 +11,8 @@ import * as playback from "../lib/use-media-playback.ts";
 import page from "../../index.html?raw";
 
 vi.mock("./ReviewNote.tsx", () => ({ useReview: () => () => {}, ReviewButton: () => null }));
-vi.mock("../state/store.ts", () => ({ useHere: () => true }));
+const call = vi.hoisted(() => vi.fn());
+vi.mock("../state/store.ts", () => ({ useHere: () => true, call, attempt: vi.fn() }));
 vi.mock("../i18n/index.ts", async () => {
   const { en } = await import("../i18n/en.ts");
   return { useT: () => en, getT: () => en };
@@ -73,5 +77,47 @@ it.each(["audio", "video"] as const)("keeps %s unmounted while checking and when
     expect(probe).toHaveBeenCalledWith(true);
   } finally {
     probe.mockRestore();
+  }
+});
+
+it.each(["audio", "video"] as const)("opens local %s from the unsupported playback notice", async (kind) => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const probe = vi.spyOn(playback, "useMediaPlayback").mockReturnValue(false);
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const path = kind === "audio" ? "voice.mp3" : "clip.mp4";
+  try {
+    await act(() => root.render(createElement(PreviewPane, {
+      target: { threadId: "one", path }, version: 1, onClose: () => {}, src: "/file/ticket",
+      preview: { kind, path, size: 100, ticket: "ticket", canOpen: true },
+    })));
+    const notice = host.querySelector("p");
+    expect(notice?.textContent).toBe("This file could not be previewed.");
+    const open = Array.from(notice!.nextElementSibling!.querySelectorAll("button")).find((b) => b.textContent === "Open with system app");
+    expect(open?.disabled).toBe(false);
+    call.mockClear();
+    open!.click();
+    expect(call).toHaveBeenCalledWith("files.system", { threadId: "one", path, action: "open" });
+  } finally {
+    act(() => root.unmount());
+    probe.mockRestore();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("displays the PNG returned for an external v6f.jpg tool image", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const path = "/tmp/v6f.jpg";
+  const dataUrl = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABEAIAAADA54+dAAAADUlEQVR4nGP4/58BCAAK/AH/E8mFCQAAAABJRU5ErkJggg==";
+  call.mockResolvedValueOnce({ kind: "image", path, dataUrl });
+  try {
+    await act(async () => root.render(createElement(ToolImagePreview, { threadId: "one", image: { kind: "external", path } })));
+    expect(call).toHaveBeenCalledWith("files.read", { threadId: "one", path });
+    expect(host.querySelector("img")?.src).toBe(dataUrl);
+  } finally {
+    act(() => root.unmount());
+    vi.unstubAllGlobals();
   }
 });
