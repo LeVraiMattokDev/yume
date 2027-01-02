@@ -18,6 +18,7 @@ export function UpdateCard() {
   if (dismissed === update.version) return null;
 
   const failed = update.kind === "failed";
+  const title = failed ? t.update.failed : t.update.ready;
   return (
     <div
       role="status"
@@ -27,7 +28,9 @@ export function UpdateCard() {
       <span className={failed ? "text-ember-ink" : "text-sky-ink"}>
         {failed ? <IconAlert width={15} height={15} /> : <IconDownload width={15} height={15} />}
       </span>
-      <p className="text-2xs leading-4 font-semibold">{failed ? t.update.failed : t.update.ready}</p>
+      <p className="min-w-0 truncate text-2xs leading-4 font-semibold" title={title}>
+        {title}
+      </p>
       <button
         type="button"
         onClick={() => void installUpdate()}
