@@ -368,6 +368,8 @@ export const fr: Messages = {
     rewind: "Revenir",
     steps: (n) => (n === 1 ? "1 étape" : `${n} étapes`),
     stepsFailed: (n) => (n === 1 ? "1 échec" : `${n} échecs`),
+    imageUnavailable: "Image indisponible",
+    openRemoteImage: "Ouvrir l’image externe",
     stepsWarned: (n) => (n === 1 ? "1 avertissement" : `${n} avertissements`),
     did: {
       read: (n) => (n === 1 ? "1 fichier lu" : `${n} fichiers lus`),

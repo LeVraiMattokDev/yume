@@ -1,3 +1,4 @@
+import { imageResult } from "./images.ts";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { ARTIFACT_WRITES, type ContextUsage, type ModelOption, type ProviderQuota, type QuotaWindow, type QuotaWindowKind } from "@yume/protocol";
@@ -204,7 +205,7 @@ export class ClaudeStreamParser implements LineParser {
           for (const block of message.content) {
             const b = block as Record<string, any>;
             if (b.type === "tool_result") {
-              out.push({ type: "tool.end", toolId: String(b.tool_use_id), output: contentToText(b.content), isError: Boolean(b.is_error) });
+              out.push({ type: "tool.end", toolId: String(b.tool_use_id), ...(imageResult(b.content) ?? { output: contentToText(b.content) }), isError: Boolean(b.is_error) });
             }
           }
         }

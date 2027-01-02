@@ -1,3 +1,4 @@
+import { imageResult } from "./images.ts";
 import type { ExecutionMode, ProviderQuota, QuotaWindow, QuotaWindowKind, ToolCategory, TurnUsage } from "@yume/protocol";
 import { FREE_TOOLS } from "../mcp/free-tools.ts";
 import { AcpConnection, type AcpLaunch } from "./acp-agent.ts";
@@ -242,14 +243,15 @@ export class CodexItemMapper {
       case "mcpToolCall": {
         this.tool(id, "mcp", `MCP · ${item.server ?? "?"} · ${item.tool ?? "?"}`, "mcp", item.arguments);
         if (completed) {
-          const text = truncate(contentToText(item.result?.content));
-          this.end(id, { output: text || (item.error ? String(item.error.message ?? item.error) : undefined), isError: item.status === "failed" });
+          const images = imageResult(item.result?.content);
+          const text = truncate(images?.output ?? contentToText(item.result?.content));
+          this.end(id, { imageSources: images?.imageSources, output: text || (item.error ? String(item.error.message ?? item.error) : undefined), isError: item.status === "failed" });
         }
         return;
       }
       case "dynamicToolCall":
         this.tool(id, String(item.tool ?? "tool"), `Tool · ${item.tool ?? "?"}`, "other", item.arguments);
-        if (completed) this.end(id, { isError: item.success === false });
+        if (completed) this.end(id, { ...imageResult(item.contentItems), isError: item.success === false });
         return;
       case "webSearch": {
         const query = typeof item.query === "string" ? item.query : "";

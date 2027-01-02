@@ -74,7 +74,7 @@ export function editDiff(path: string, before: string, after: string, file = pat
 export function classifyTool(rawName: string, rawInput: unknown): ToolDescription {
   const name = rawName.replace(/ToolCall$/, "");
   const i = (rawInput && typeof rawInput === "object" ? rawInput : {}) as Input;
-  const file = str(i, "file_path", "path", "Path", "absolute_path", "notebook_path", "TargetFile", "target_file", "AbsolutePath");
+  const file = str(i, "file_path", "filePath", "image_path", "path", "Path", "absolute_path", "notebook_path", "TargetFile", "target_file", "AbsolutePath");
   const cmd = str(i, "command", "CommandLine", "cmd");
   const pattern = str(i, "pattern", "Query", "query", "glob", "SearchPath");
   const key = name.toLowerCase();
@@ -85,6 +85,11 @@ export function classifyTool(rawName: string, rawInput: unknown): ToolDescriptio
   }
 
   switch (key) {
+    case "image_view":
+    case "view_image":
+    case "read_image":
+    case "viewimage":
+    case "readimage":
     case "read":
     case "read_file":
     case "read_many_files":

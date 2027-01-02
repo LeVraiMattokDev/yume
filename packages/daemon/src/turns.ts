@@ -3,6 +3,8 @@ import { EventEmitter } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, rmdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { storeToolImages } from "./tool-images.ts";
+import { readImages } from "./providers/images.ts";
 import { writeLine } from "./writing.ts";
 import { agentNote } from "./agent-note.ts";
 import { BACKGROUND_COMPACT_AT, DEFAULT_MODEL_RULES, contextLimit, effectiveEffort, titleFrom } from "@yume/protocol";
@@ -712,7 +714,7 @@ export class TurnRunner {
     this.bus.publish({ type: "message.created", message: assistant });
 
     const ctrl = new AbortController();
-    const assembler = new MessageAssembler(assistant, (e) => this.bus.publish(e));
+    const assembler = new MessageAssembler(assistant, (e) => this.bus.publish(e), (sources) => storeToolImages(sources, cwd, this.opts.dataDir, threadId));
     let finishTurn!: () => void;
     const shellRuns = new ShellRuns((run, key) => this.store.logUsage("cursor", run.model, run.usage, Date.now(), `${turnId}:${key}`));
     const turn: ActiveTurn = {
@@ -803,7 +805,12 @@ export class TurnRunner {
       assembler.apply(e);
       const step = e.type === "tool.start" || e.type === "tool.end";
       saver.save(step);
-      if (step) this.store.appendEvent(threadId, turnId, e.type, e);
+      if (e.type === "tool.start") this.store.appendEvent(threadId, turnId, e.type, e);
+      if (e.type === "tool.end") {
+        // Inline bytes belong in attachment storage only, never in the event log.
+        const { imageSources: _, ...payload } = e;
+        this.store.appendEvent(threadId, turnId, e.type, payload);
+      }
     };
 
     // Earlier conversation this agent has not seen: asked once by the adapter, which knows whether
@@ -1343,6 +1350,7 @@ export class MessageAssembler {
   constructor(
     message: Message,
     private readonly publish: (e: DaemonEvent) => void,
+    private readonly saveImages?: (sources: string[]) => import("@yume/protocol").ToolImage[],
   ) {
     this.message = { ...message, parts: [...message.parts] };
   }
@@ -1406,7 +1414,9 @@ export class MessageAssembler {
         const index = this.toolIndex.get(e.toolId);
         const prev = index === undefined ? undefined : parts[index];
         if (index === undefined || !prev || prev.kind !== "tool") return;
-        const part: MessagePart = { ...prev, output: e.output, status: e.isError ? "error" : "done", ...(e.warning ? { warning: true } : {}), ...(e.diff ? { diff: e.diff } : {}) };
+        const sources = e.imageSources ?? (prev.category === "read" ? readImages(prev.input) : undefined);
+        const images = !e.isError && sources && this.saveImages?.(sources);
+        const part: MessagePart = { ...prev, ...(images ? { images } : {}), output: e.output, status: e.isError ? "error" : "done", ...(e.warning ? { warning: true } : {}), ...(e.diff ? { diff: e.diff } : {}) };
         parts[index] = part;
         this.publish({ type: "message.part", ...base, partIndex: index, part });
         return;

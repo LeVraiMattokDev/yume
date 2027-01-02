@@ -451,7 +451,7 @@ const sameState = (a: InReply, b: InReply) => a.live === b.live && a.cwd === b.c
 const ReplyPart = memo(
   function ReplyPart({ group, live, initialParts, threadId, messageId, since, cwd, opened, onOpen }: InReply & { group: Group }) {
     const t = useT();
-    if (group.kind === "work") return <Work {...group} cwd={cwd} live={live} opened={opened} onOpen={onOpen} />;
+    if (group.kind === "work") return <Work {...group} threadId={threadId} cwd={cwd} live={live} opened={opened} onOpen={onOpen} />;
     const { part, index } = group;
     const entering = index >= initialParts;
     switch (part.kind) {

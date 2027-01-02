@@ -1,3 +1,4 @@
+import { imageResult } from "./images.ts";
 import type { ModelOption } from "@yume/protocol";
 import { CliProvider, safeJson, type AcpSupport, type Invocation, type LineParser } from "./cli-provider.ts";
 import { captureOutput, resolveCommand } from "./process.ts";
@@ -159,10 +160,12 @@ export class AgyStreamParser implements LineParser {
           if (step.state === "DONE" || step.state === "ERROR" || step.state === "CANCELED") {
             this.openTools.delete(toolId);
             const raw = step.tool_output ?? step.tool_result;
-            const output = raw == null ? step.error_message : typeof raw === "string" ? raw : JSON.stringify(raw, null, 2);
+            const images = imageResult(raw);
+            const output = images?.output ?? (raw == null ? step.error_message : typeof raw === "string" ? raw : JSON.stringify(raw, null, 2));
             out.push({
               type: "tool.end",
               toolId,
+              imageSources: images?.imageSources,
               output: output || undefined,
               unconfirmed: step.state === "CANCELED",
               isError: step.state !== "DONE" || Boolean(step.error_message),

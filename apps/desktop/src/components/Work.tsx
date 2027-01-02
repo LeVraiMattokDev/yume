@@ -6,6 +6,7 @@ import { toolTitle } from "../lib/baku.ts";
 import { diffPath, splitFiles } from "../lib/diff.ts";
 import { relativeTo } from "../lib/paths.ts";
 import { commandOf, inputText, mcpInputOf, purposeOf, summarize, workSentence, type ApprovalPart, type Step, type ToolPart } from "../lib/work.ts";
+import { ToolImagePreview } from "./ToolImagePreview.tsx";
 import { DiffView, diffStats } from "./DiffView.tsx";
 import {
   IconAlert,
@@ -85,13 +86,20 @@ export function askedDetails(part: ApprovalPart, cwd?: string, about?: ToolPart)
 /** The command of a call to the shell, whatever it was for. */
 const shellCommand = ({ category, input }: ToolPart) => (category === "mcp" ? undefined : commandOf(input));
 
-function toolDetails(tool: ToolPart): ReactNode {
+function toolDetails(tool: ToolPart, threadId?: string): ReactNode {
   const { category, input, output, diff, status } = tool;
   const command = shellCommand(tool);
   const asked = category === "mcp" && input != null;
-  if (!command && !output && !diff && !asked) return null;
+  if (!command && !output && !diff && !asked && !(threadId && tool.images?.length)) return null;
   return (
     <>
+      {threadId && tool.images?.length ? (
+        <div className="flex flex-wrap gap-2">
+          {tool.images.map((image, i) => (
+            <ToolImagePreview key={`${threadId}:${i}:${image.kind}:${"path" in image ? image.path : ""}`} threadId={threadId} image={image} />
+          ))}
+        </div>
+      ) : null}
       {command && <Terminal command={command} output={output} />}
       {diff && <Change diff={diff} />}
       {asked && <pre className={cx(PAPER, "max-h-48")}>{JSON.stringify(input, null, 2)}</pre>}
@@ -135,6 +143,7 @@ function Line({ label, open, onToggle, children }: { label: ReactNode; open: boo
   );
 }
 
+const hasImages = ({ part }: Step) => part.kind === "tool" && !!part.images?.length;
 const hasFailed = ({ part }: Step) => part.kind === "tool" && part.status === "error";
 const hasWarned = ({ part }: Step) => part.kind === "tool" && part.warning === true;
 
@@ -172,8 +181,8 @@ function StepLabel({ step, cwd, icon = false }: { step: Step; cwd?: string; icon
   );
 }
 
-function stepDetails({ part }: Step, cwd?: string): ReactNode {
-  if (part.kind === "tool") return toolDetails(part);
+function stepDetails({ part }: Step, threadId: string, cwd?: string): ReactNode {
+  if (part.kind === "tool") return toolDetails(part, threadId);
   return part.kind === "approval" ? askedDetails(part, cwd) : null;
 }
 
@@ -186,24 +195,24 @@ export type Opened = Record<string, boolean>;
  * What the agent did between two pieces of text, in one line: the step it is on while it works,
  * then a sentence that counts what it did. A click shows every step; a single call opens at once.
  */
-export function Work({ steps, start, cwd, live, opened, onOpen }: { steps: Step[]; start: number; cwd?: string; live: boolean; opened: Opened; onOpen: (key: string, open: boolean) => void }) {
+export function Work({ threadId, steps, start, cwd, live, opened, onOpen }: { threadId: string; steps: Step[]; start: number; cwd?: string; live: boolean; opened: Opened; onOpen: (key: string, open: boolean) => void }) {
   const t = useT();
   const summary = useMemo(() => summarize(steps), [steps]);
   const keys = steps.map(stepKey);
   const [first] = steps;
   if (steps.length === 1 && first!.part.kind !== "reasoning") {
     const key = keys[0]!;
-    const open = opened[key] ?? false;
+    const open = opened[key] ?? hasImages(first!);
     return (
       <Line open={open} onToggle={() => onOpen(key, !open)} label={<StepLabel step={first!} cwd={cwd} />}>
-        {stepDetails(first!, cwd)}
+        {stepDetails(first!, threadId, cwd)}
       </Line>
     );
   }
 
   const block = `block-${start}`;
   // One of its steps was open when the others came: it stays in view.
-  const open = opened[block] ?? keys.some((key) => opened[key]);
+  const open = opened[block] ?? keys.some((key, i) => opened[key] ?? hasImages(steps[i]!));
   const last = steps.at(-1)!.part;
   const calls = steps.filter(({ part }) => part.kind !== "reasoning");
   const now = live && (last.kind === "reasoning" ? t.message.thinking : relativeTo(toolTitle(last.title, t), cwd).replace(" · ", " "));
@@ -241,14 +250,14 @@ export function Work({ steps, start, cwd, live, opened, onOpen }: { steps: Step[
           if (step === only)
             return (
               <div key={key} className="space-y-2 py-1 empty:hidden">
-                {stepDetails(step, cwd)}
+                {stepDetails(step, threadId, cwd)}
               </div>
             );
           // These open by themselves: their output says what went wrong, or what to know.
-          const shown = opened[key] ?? (hasFailed(step) || hasWarned(step));
+          const shown = opened[key] ?? (hasFailed(step) || hasWarned(step) || hasImages(step));
           return (
             <Line key={key} open={shown} onToggle={() => onOpen(key, !shown)} label={<StepLabel step={step} cwd={cwd} icon />}>
-              {stepDetails(step, cwd)}
+              {stepDetails(step, threadId, cwd)}
             </Line>
           );
         })}

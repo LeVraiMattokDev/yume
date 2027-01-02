@@ -1,3 +1,4 @@
+import { imageResult } from "./images.ts";
 import type { ModelOption, ProviderAvailability } from "@yume/protocol";
 import { CliProvider, contentToText, safeJson, type AcpSupport, type Invocation, type LineParser } from "./cli-provider.ts";
 import { captureOutput, resolveCommand } from "./process.ts";
@@ -139,7 +140,7 @@ export class CursorStreamParser implements LineParser {
           const result = call?.result ?? {};
           const failure = result.error ?? result.rejected;
           const value = failure ?? result.success;
-          out.push({ type: "tool.end", toolId, output: value == null ? undefined : toolOutput(value), isError: failure != null, unconfirmed: result.rejected != null });
+          out.push({ type: "tool.end", toolId, ...(imageResult(value) ?? { output: value == null ? undefined : toolOutput(value) }), isError: failure != null, unconfirmed: result.rejected != null });
         }
         break;
       }

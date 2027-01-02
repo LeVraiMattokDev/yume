@@ -1,3 +1,4 @@
+import { imageResult } from "./images.ts";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -193,9 +194,12 @@ export class CodexJsonParser implements LineParser {
           isError: item.status === "failed",
         }));
       }
+      case "image_view":
+      case "view_image":
+        return this.tool(id, completed, "image_view", `Image · ${short(String(item.path ?? ""))}`, { path: item.path }, () => ({ isError: item.status === "failed" }));
       case "mcp_tool_call":
-        return this.tool(id, completed, "mcp", `MCP · ${item.server ?? "?"} · ${item.tool ?? "?"}`, item, () => ({
-          output: item.result ? truncate(contentToText(item.result.content)) : item.error ? String(item.error?.message ?? item.error) : undefined,
+        return this.tool(id, completed, "mcp", `MCP · ${item.server ?? "?"} · ${item.tool ?? "?"}`, item.arguments, () => ({
+          ...(imageResult(item.result?.content) ?? { output: item.result ? truncate(contentToText(item.result.content)) : item.error ? String(item.error?.message ?? item.error) : undefined }),
           isError: item.status === "failed",
         }));
       case "web_search":
@@ -231,6 +235,7 @@ export class CodexJsonParser implements LineParser {
 }
 
 const CATEGORY: Record<string, import("@yume/protocol").ToolCategory> = {
+  image_view: "read",
   shell: "command",
   file_change: "edit",
   mcp: "mcp",

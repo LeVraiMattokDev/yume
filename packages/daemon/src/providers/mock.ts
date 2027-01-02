@@ -86,6 +86,13 @@ export class MockProvider implements ProviderAdapter {
           await wait(speed + Math.random() * speed);
         }
       };
+      if (ctx.prompt.trim() === "Inspect the Yume home screenshot") {
+        const path = "docs/screenshots/01-home.webp";
+        ctx.emit({ type: "tool.start", toolId: ctx.turnId, name: "image_view", title: `Image · ${path}`, category: "read", input: { path } });
+        await wait(320);
+        ctx.emit({ type: "tool.end", toolId: ctx.turnId });
+        return await say("I checked the layout of the home screen.");
+      }
       const drawn = demoInterface(ctx.prompt);
       if (drawn) return await say(drawn);
       if (ctx.confined && ctx.yumeMcp) return await playBaku(ctx, ctx.yumeMcp);
