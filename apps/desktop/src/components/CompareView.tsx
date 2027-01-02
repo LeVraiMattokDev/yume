@@ -119,7 +119,7 @@ export function CompareView({ comparison }: { comparison: Comparison }) {
   }, [comparison.keptThreadId]);
 
   return (
-    <section className="@container/compare flex h-full min-h-0 flex-col" aria-label={`${t.compare.name}, ${comparison.title}`}>
+    <section className="comparison-sheet @container/compare flex h-full min-h-0 flex-col" aria-label={`${t.compare.name}, ${comparison.title}`}>
       <Header
         comparison={comparison}
         threads={threads}

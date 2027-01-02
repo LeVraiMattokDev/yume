@@ -15,7 +15,6 @@
   .clairiere .thread-actions button[aria-haspopup] { width: 2.5rem; flex-shrink: 0; }
   .clairiere .thread-actions :is(kbd, span) { display: none; }
 }
-/* The rail uses the opaque sidebar color of the current theme. */
 .clairiere .thread-rail footer {
   border-top: 1px solid rgb(255 255 255 / 16%);
   flex-wrap: wrap;

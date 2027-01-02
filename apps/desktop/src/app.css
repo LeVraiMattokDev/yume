@@ -723,13 +723,96 @@ body:has([data-panel-approvals]) .yume-backdrop:has(> .yume-panel) {
   scrollbar-color: rgb(255 255 255 / 0.2) transparent;
 }
 
-/* Reveal the same window painting as New thread. Keep text on theme paper.
-   Spread the paper into the gaps so switching never reflows the transcript. */
+/* The same window painting shows through both surfaces. Leave the gutter
+   above the rounded sheet clear. Tint for the darkest part of each sky. */
+[data-chat-background="sky"] {
+  --sky-veil: rgb(255 255 255 / 48%);
+  --sky-text: var(--color-ink);
+  --sky-secondary: color-mix(in srgb, var(--sky-text) 94%, transparent);
+  --sky-hover: rgb(255 255 255 / 24%);
+  --sky-selected: rgb(255 255 255 / 48%);
+  --sky-search: rgb(255 255 255 / 32%);
+  --sky-search-hover: rgb(255 255 255 / 42%);
+}
+
+:root:is([data-theme="sunrise"], [data-theme="mist"]) [data-chat-background="sky"] {
+  --sky-veil: rgb(255 255 255 / 44%);
+}
+
+:root[data-theme="sunset"] [data-chat-background="sky"] {
+  --sky-veil: rgb(255 255 255 / 52%);
+}
+
+:root[data-theme="dusk"] [data-chat-background="sky"] {
+  --sky-veil: rgb(7 13 28 / 63%);
+  --sky-text: white;
+  --sky-hover: rgb(255 255 255 / 8%);
+  --sky-selected: rgb(255 255 255 / 16%);
+  --sky-search: rgb(255 255 255 / 10%);
+  --sky-search-hover: rgb(255 255 255 / 14%);
+}
+
+/* Only recolor labels directly over the sky. Buttons with their own solid
+   action colors and the paper cards keep their normal foregrounds. */
+[data-chat-background="sky"] :is(.thread-rail, [data-compact-sidebar]),
+[data-chat-background="sky"] .thread-rail .text-white:not(.bg-ember, .bg-sky),
+[data-chat-background="sky"] .thread-rail footer button:has(.compact-link) {
+  color: var(--sky-text);
+}
+
+[data-chat-background="sky"] :is(.thread-rail, .comparison-sheet > header) [class*="text-white/"],
+[data-chat-background="sky"] [data-toggle-sidebar] {
+  color: var(--sky-secondary);
+}
+
+[data-chat-background="sky"] .sidebar-search,
+[data-chat-background="sky"] .conversation-sheet > header .branch-chip {
+  background-color: var(--sky-search);
+}
+
+[data-chat-background="sky"] .sidebar-search:hover,
+[data-chat-background="sky"] .conversation-sheet > header button.branch-chip:hover {
+  background-color: var(--sky-search-hover);
+}
+
+[data-chat-background="sky"] .sidebar-row:hover {
+  background-color: var(--sky-hover);
+}
+
+[data-chat-background="sky"] .sidebar-row:has(> [aria-current="page"]) {
+  background-color: var(--sky-selected);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sky-text) 20%, transparent);
+}
+
+/* Avoid stacking two white fills on the fold and archive undo buttons. */
+[data-chat-background="sky"] .thread-rail [data-fold]:is([aria-expanded="false"], :hover),
+[data-chat-background="sky"] .thread-rail .yume-drawer button.yume-tool-in {
+  background-color: var(--sky-veil);
+}
+
+[data-chat-background="sky"] :is(.chat-sheet > header, .baku-header, .comparison-sheet > header) {
+  color: var(--sky-text);
+  --color-ink: var(--sky-text);
+  --color-ink-soft: var(--sky-secondary);
+  --color-ink-mute: var(--sky-secondary);
+  --color-sky-ink: var(--sky-text);
+  --color-cloud-line: rgb(255 255 255 / 12%);
+  --color-cloud-shade: rgb(255 255 255 / 18%);
+  background-color: var(--sky-veil);
+  border-color: transparent;
+}
+
+[data-chat-background="sky"] .chat-sheet[data-contender] > header {
+  --color-leaf-ink: color-mix(in srgb, var(--color-leaf) 10%, var(--sky-text));
+  --color-ember-ink: color-mix(in srgb, var(--color-ember) 10%, var(--sky-text));
+}
+
+/* Keep messages on theme paper. */
 [data-chat-background="sky"] .chat-sheet {
   background-color: transparent;
 }
 
-/* Comparison columns keep their selection ring. */
+/* Keep comparison rings. */
 [data-chat-background="sky"] .chat-sheet:not([data-contender]) {
   box-shadow: none;
 }
@@ -743,7 +826,34 @@ body:has([data-panel-approvals]) .yume-backdrop:has(> .yume-panel) {
   --jump-base: var(--color-cloud);
   background-color: var(--color-cloud);
   border-radius: var(--radius-control);
-  box-shadow: 0 0 0 0.5rem var(--color-cloud);
+
+  /* Paint the bubble outside the message box so the text keeps the position
+     and width it has on the solid background: switching never reflows. */
+  &[data-message] {
+    position: relative;
+    isolation: isolate;
+    background-color: transparent;
+  }
+
+  &[data-message]::before {
+    content: "";
+    position: absolute;
+    inset: -0.75rem -1rem;
+    z-index: -1;
+    border-radius: var(--radius-bubble);
+    background-color: var(--color-cloud);
+    pointer-events: none;
+  }
+
+  &:not([data-message]) {
+    box-shadow: 0 0 0 0.5rem var(--color-cloud);
+  }
+}
+
+/* Comparison columns space messages by 1rem: keep the old 0.5rem reach there
+   so two neighbouring reply bubbles never touch. */
+[data-chat-background="sky"] .comparison-sheet .chat-messages > [data-message]:not([data-steered], :has(> .user-message))::before {
+  inset-block: -0.5rem;
 }
 
 [data-chat-background="sky"] .user-message :is(.message-actions, [role="alertdialog"]) {

@@ -137,7 +137,7 @@ export function ThreadView({ thread }: { thread: Thread }) {
 function Branch({ name, base, phone }: { name: string; base?: string; phone: boolean }) {
   const t = useT();
   const description = base ? `${name}\n${t.thread.worktreeFrom(base)}` : name;
-  const style = "flex min-w-0 items-center gap-1 rounded-full bg-sky/10 px-2 py-px font-mono text-sky-ink";
+  const style = "branch-chip flex min-w-0 items-center gap-1 rounded-full bg-sky/10 px-2 py-px font-mono text-sky-ink";
   const contents = <><IconBranch width={12} height={12} className="shrink-0" /><span className="truncate">{name}</span></>;
   if (phone) return <span className={style} title={description}>{contents}</span>;
   return (

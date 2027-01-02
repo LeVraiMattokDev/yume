@@ -190,7 +190,7 @@ function Header({ baku, thread, stacked, children }: { baku: Baku; thread: Threa
   };
 
   return (
-    <header className="bg-cloud shrink-0 border-b border-cloud-line">
+    <header className="baku-header bg-cloud shrink-0 border-b border-cloud-line">
       <div className="flex h-15 items-center gap-3 pr-3 pl-5 phone:gap-2 phone:pl-2">
         <BackButton className="text-ink-soft" />
         <BakuFace look={baku.look} mood={mood} size={42} />

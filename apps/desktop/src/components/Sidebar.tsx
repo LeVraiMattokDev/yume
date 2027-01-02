@@ -186,7 +186,7 @@ function CompactSidebar() {
   );
 }
 
-/** Sidebar painted directly on the sky: white text, no card. */
+/** Sidebar with the expanded thread list. */
 export function Sidebar() {
   const { groups, comparisons, hold, release, numbers } = useGroups();
   const activeThreadId = useApp((s) => s.activeThreadId);
@@ -266,7 +266,7 @@ export function Sidebar() {
           onClick={openPalette}
           aria-haspopup="dialog"
           aria-label={t.sidebar.search}
-          className="flex w-full items-center gap-2 rounded-chip yume-item bg-white/10 px-2.5 py-1.5 text-sm text-white/80 transition-colors hover:bg-white/14 hover:text-white"
+          className="sidebar-search flex w-full items-center gap-2 rounded-chip yume-item bg-white/10 px-2.5 py-1.5 text-sm text-white/80 transition-colors hover:bg-white/14 hover:text-white"
         >
           <IconSearch width={16} height={16} className="shrink-0" />
           <span className="flex-1 text-left">{t.sidebar.search}</span>

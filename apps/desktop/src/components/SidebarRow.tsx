@@ -9,7 +9,7 @@ import { Tooltip } from "./Tooltip.tsx";
 /** Look of a row by what it stands for: on screen, put away, or simply there. `holds`: what is on screen is folded in it. */
 export const rowClass = (active: boolean, archived: boolean, holds = false) =>
   cx(
-    "group relative flex h-full items-center rounded-chip transition-colors data-[menu-open]:bg-white/10",
+    "sidebar-row group relative flex h-full items-center rounded-chip transition-colors data-[menu-open]:bg-white/10",
     holds && "bg-white/10",
     active ? "bg-white/16 text-white shadow-[inset_0_0_0_1px_rgb(255_255_255/0.12)]" : cx("hover:bg-white/8 hover:text-white", archived ? "text-white/75" : "text-white/85"),
   );
