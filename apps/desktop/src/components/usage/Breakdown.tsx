@@ -1,4 +1,5 @@
-import { Fragment, useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { cx } from "@yume/ui";
 import type { ModelUsage, UsageReport } from "@yume/protocol";
 import { useT } from "../../i18n/index.ts";
@@ -6,6 +7,7 @@ import { formatPrice, formatShare, formatSlice, formatTokens, formatUsd } from "
 import { addAmounts, agentColor, amountIn, flexShare, sliceAmounts, totalTokens, type Amount, type Metric, type UsageSummary } from "../../lib/usage.ts";
 import { useSize } from "../ApprovalCards.tsx";
 import { IconArrowDown, IconChevron } from "../icons.tsx";
+import { Modal } from "../Modal.tsx";
 import { Segmented } from "../Segmented.tsx";
 import { AgentMark } from "../AgentMark.tsx";
 import { UsageChart } from "./UsageChart.tsx";
@@ -29,7 +31,6 @@ export function Breakdown({ report, summary, metric, agentName }: { report: Usag
   const t = useT();
   const [by, setBy] = useState<"model" | "time">("model");
   const [sort, setSort] = useState<{ column: Column; up: boolean } | null>(null);
-  const [opened, setOpened] = useState<string | null>(null);
   const area = useRef<HTMLElement>(null);
   const narrow = useSize(area).width < EVERY_COLUMN;
 
@@ -93,38 +94,9 @@ export function Breakdown({ report, summary, metric, agentName }: { report: Usag
           </tr>
         </thead>
         <tbody>
-          {rows.map((row, i) => {
-            const open = opened === row.key;
-            const value = amountIn(metric, row);
-            return (
-              <Fragment key={row.key}>
-                <tr className={cx("relative border-b border-cloud-line/70", row.model && "hover:bg-cloud-line/50 has-focus-visible:bg-cloud-line/50", open && "border-transparent")}>
-                  {!narrow && <td className="py-2.5 align-top text-xs leading-5 text-ink-mute">{i + 1}</td>}
-                  <td className="py-2.5 pr-4 align-top">
-                    {row.model ? (
-                      <ModelName row={row} open={open} agent={agentName(row.model.providerId)} onToggle={() => setOpened(open ? null : row.key)} />
-                    ) : (
-                      <span className="block truncate font-medium text-ink">{row.label}</span>
-                    )}
-                    <Bar parts={row.bar} value={value} widest={widest} />
-                  </td>
-                  <td className="py-2.5 text-right align-top font-medium text-ink">
-                    {row.costUsd === null && row.tokens > 0 ? <span className="text-xs font-normal text-ink-mute">{t.usage.noPrice}</span> : formatUsd(row.costUsd ?? 0)}
-                  </td>
-                  {!narrow && <td className="py-2.5 text-right align-top text-ink-soft">{formatShare(whole ? value / whole : 0)}</td>}
-                  <td className="py-2.5 text-right align-top text-ink-soft">{formatTokens(row.tokens)}</td>
-                </tr>
-                {open && row.model && (
-                  <tr className="border-b border-cloud-line/70">
-                    {!narrow && <td />}
-                    <td colSpan={narrow ? 3 : 4} className="pt-4 pb-8">
-                      <ModelDetail model={row.model} report={report} metric={metric} agent={agentName(row.model.providerId)} />
-                    </td>
-                  </tr>
-                )}
-              </Fragment>
-            );
-          })}
+          {rows.map((row, i) => (
+            <BreakdownRow key={row.key} row={row} rank={i + 1} narrow={narrow} metric={metric} whole={whole} widest={widest} report={report} agentName={agentName} />
+          ))}
         </tbody>
       </table>
     </section>
@@ -151,16 +123,68 @@ function sliceRows(report: UsageReport, summary: UsageSummary, metric: Metric): 
     .filter((row) => row.tokens > 0);
 }
 
-/** The whole row opens the model, through its name. */
-function ModelName({ row, open, agent, onToggle }: { row: Row; open: boolean; agent: string; onToggle: () => void }) {
+function BreakdownRow({ row, rank, narrow, metric, whole, widest, report, agentName }: {
+  row: Row;
+  rank: number;
+  narrow: boolean;
+  metric: Metric;
+  whole: number;
+  widest: number;
+  report: UsageReport;
+  agentName: (id: string) => string;
+}) {
   const t = useT();
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const value = amountIn(metric, row);
+  const model = row.model;
+  const label = row.label || t.usage.unknownModel;
+  const unpriced = row.costUsd === null && row.tokens > 0;
+  const cost = unpriced ? t.usage.noPrice : formatUsd(row.costUsd ?? 0);
+  const agent = model ? agentName(model.providerId) : "";
+
+  // Some WebKit versions ignore position:relative on tr. A stretched ::after can cover the whole panel.
+  const show = () => {
+    // A cell click (or a button click in WebKit) need not focus the button. Modal returns focus here.
+    trigger.current?.focus({ preventScroll: true });
+    setOpen(true);
+  };
+
   return (
-    <button type="button" aria-expanded={open} onClick={onToggle} title={row.model!.model ?? undefined} className="flex w-full items-center gap-2 text-left outline-offset-4 after:absolute after:inset-0">
-      <AgentMark id={row.model!.providerId} size={20} />
-      <span className="font-medium text-ink @lg:truncate">{row.label || t.usage.unknownModel}</span>
-      <span className="hidden truncate text-xs text-ink-mute @lg:block">{agent}</span>
-      <IconChevron width={12} height={12} className={cx("shrink-0 text-ink-mute transition-transform", open && "rotate-180")} />
-    </button>
+    <>
+      <tr onClick={model ? show : undefined} className={cx("border-b border-cloud-line/70", model && "cursor-pointer hover:bg-cloud-line/50 has-focus-visible:bg-cloud-line/50")}>
+        {!narrow && <td className="py-2.5 align-top text-xs leading-5 text-ink-mute">{rank}</td>}
+        <td className="py-2.5 pr-4 align-top">
+          {model ? (
+            <button ref={trigger} type="button" aria-haspopup="dialog" aria-expanded={open} title={model.model ?? undefined} className="flex w-full items-center gap-2 text-left outline-offset-4">
+              <AgentMark id={model.providerId} size={20} />
+              <span className="font-medium text-ink @lg:truncate">{label}</span>
+              <span className="hidden truncate text-xs text-ink-mute @lg:block">{agent}</span>
+              <IconChevron width={12} height={12} className="shrink-0 -rotate-90" />
+            </button>
+          ) : (
+            <span className="block truncate font-medium text-ink">{row.label}</span>
+          )}
+          <Bar parts={row.bar} value={value} widest={widest} />
+        </td>
+        <td className="py-2.5 text-right align-top font-medium text-ink">
+          {unpriced ? <span className="text-xs font-normal text-ink-mute">{cost}</span> : cost}
+        </td>
+        {!narrow && <td className="py-2.5 text-right align-top text-ink-soft">{formatShare(whole ? value / whole : 0)}</td>}
+        <td className="py-2.5 text-right align-top text-ink-soft">{formatTokens(row.tokens)}</td>
+      </tr>
+      {open && model && createPortal(
+        <Modal title={label} width={960} onClose={() => setOpen(false)}>
+          <div className="@container">
+            <p className="mb-5 text-sm font-medium text-ink-soft">
+              {agent} · {t.usage.views.cost} {cost} · {t.usage.views.tokens} {formatTokens(row.tokens)}
+            </p>
+            <ModelDetail model={model} report={report} metric={metric} agent={agent} />
+          </div>
+        </Modal>,
+        document.body,
+      )}
+    </>
   );
 }
 
@@ -223,7 +247,7 @@ function ModelDetail({ model: m, report, metric, agent }: { model: ModelUsage; r
       </div>
       <UsageChart
         report={report}
-        series={[{ id: m.providerId, name: m.label, color: agentColor(m.providerId), slices: sliceAmounts(report.starts.length, [m]) }]}
+        series={[{ id: m.providerId, name: m.label || t.usage.unknownModel, color: agentColor(m.providerId), slices: sliceAmounts(report.starts.length, [m]) }]}
         metric={metric}
         minHeight={150}
       />

@@ -3,6 +3,7 @@ import type { UsagePeriod } from "@yume/protocol";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
+import { formatUsd } from "../../lib/format.ts";
 import { getState, set } from "../../state/store.ts";
 import { UsageScreen } from "./UsageScreen.tsx";
 
@@ -111,6 +112,73 @@ it("renders a named row per limit and keeps reset times independent of pace", as
     expect(refreshed[0]).toBe(rows[1]);
     expect(refreshed[1]).toBe(rows[0]);
     expect(refreshed[1]!.querySelector("time")).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+    host.remove();
+    set(before);
+    localStorage.removeItem("yume.usageView");
+  }
+});
+
+it.each(["cost", "tokens"])("opens only the clicked model in %s and releases Usage on dismissal", async (metric) => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const before = getState();
+  const host = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(host);
+  const escape = () => act(async () => {
+    document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  });
+  try {
+    const model = (id: string, label: string, inputTokens: number, costUsd: number) => ({
+      providerId: "cursor", model: id, label, turns: 1, inputTokens, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0,
+      costUsd, source: null, complete: true, price: null, savedUsd: null, points: [{ slice: 0, tokens: inputTokens, costUsd }],
+    });
+    const astra = model("astra", "GPT-6.3 Astra", 123, 9);
+    const grok = model("grok", "Grok", 456, 2);
+    set({
+      screen: "usage",
+      usageReport: {
+        period: "30d", unit: "day", starts: [0], agents: [{ providerId: "cursor", turns: 2 }], pricesAsOf: "2026-12-19",
+        models: [grok, astra],
+      },
+    });
+    await act(async () => root.render(createElement(UsageScreen)));
+    await act(async () => host.querySelector<HTMLButtonElement>(`header [data-radio="${metric}"]`)!.click());
+    const rows = host.querySelectorAll<HTMLButtonElement>("tbody button");
+    const expected = metric === "cost" ? [astra, grok] : [grok, astra];
+    for (const [index, dismiss] of ["close", "outside", "escape"].entries()) {
+      const trigger = rows[index % 2]!;
+      const selected = expected[index % 2]!;
+      expect(trigger.title).toBe(selected.model);
+      // Include the numeric cells in the row target, without stretching a button over other controls.
+      const target = dismiss === "outside" ? trigger.closest("tr")!.querySelector<HTMLElement>("td:last-child")! : trigger;
+      await act(async () => target.click());
+      const detail = document.querySelector<HTMLElement>(`[role="dialog"][aria-label="${selected.label}"]`);
+      if (!detail) throw new Error(`Missing usage dialog for ${selected.label}`);
+      expect(detail.textContent).toContain(formatUsd(selected.costUsd));
+      expect(detail.contains(document.activeElement)).toBe(true);
+      expect(detail.querySelector("tbody td")?.textContent).toBe(String(selected.inputTokens));
+      expect(detail.querySelector('[role="slider"]')?.getAttribute("aria-label")).toContain(selected.label);
+      if (dismiss === "escape") await escape();
+      else if (dismiss === "outside") {
+        await act(async () => {
+          detail.parentElement!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+        });
+      } else await act(async () => detail.querySelector<HTMLButtonElement>('button[aria-label="Close"]')!.click());
+      expect(detail.isConnected).toBe(false);
+      expect(host.querySelector('tbody button[aria-expanded="true"]')).toBeNull();
+      expect(document.activeElement).toBe(trigger);
+      expect(getState().screen).toBe("usage");
+      const agents = host.querySelector<HTMLButtonElement>('header button[aria-haspopup="dialog"]')!;
+      await act(async () => agents.click());
+      expect(document.querySelector('[role="listbox"]')).toBeTruthy();
+      await escape();
+      expect(agents.getAttribute("aria-expanded")).toBe("false");
+      expect(getState().screen).toBe("usage");
+    }
+    await escape();
+    expect(getState().screen).toBeNull();
   } finally {
     await act(async () => root.unmount());
     vi.unstubAllGlobals();

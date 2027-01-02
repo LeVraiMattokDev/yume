@@ -454,6 +454,7 @@ async function usageChecks(page, locale) {
   await page.keyboard.press("ArrowLeft");
   const before = await chart.getAttribute("aria-valuetext");
   check(before && before !== last, `${locale} usage: the arrow keys do not move along the chart`);
+  await modelChecks(page, screen, locale);
   // A second press at the same coordinates used to land on the backdrop.
   await screen.locator('header [data-radio="tokens"]').click();
   await screen.locator('header [data-radio="90d"]').click();
@@ -466,6 +467,53 @@ async function usageChecks(page, locale) {
   await screen.waitFor({ state: "detached" });
   for (const hidden of [[], ["gemini"]]) await limitsChecks(page, locale, hidden);
   await page.evaluate(() => ["yume.usageHidden", "yume.usageView"].forEach((key) => localStorage.removeItem(key)));
+}
+
+/** WebKitGTK 2.52 computes position:relative on table rows as static. Exercise that layout in Chrome too. */
+async function modelChecks(page, screen, locale) {
+  const rows = screen.locator("tbody tr");
+  const agents = screen.locator('header button[aria-haspopup="dialog"]');
+  for (const metric of ["cost", "tokens"]) {
+    await screen.locator(`header [data-radio="${metric}"]`).click();
+    await rows.first().waitFor();
+    await rows.evaluateAll((items) => items.forEach((row) => { row.style.position = "static"; }));
+    for (const [i, action] of ["close", "outside", "escape"].entries()) {
+      const row = action === "escape" ? rows.filter({ has: page.locator('button[title="gpt-6.3-astra"]') }) : rows.nth(i);
+      const trigger = row.locator("button");
+      const label = await trigger.locator("span").first().innerText();
+      const tag = `${locale} ${metric} ${label} (${action})`;
+      const target = action === "outside" ? row.locator("td").last() : trigger;
+      await target.scrollIntoViewIfNeeded();
+      const point = await target.evaluate((el) => {
+        const rect = el.getBoundingClientRect();
+        const x = rect.left + rect.width / 2;
+        const y = rect.top + rect.height / 2;
+        return { x, y, sameRow: document.elementFromPoint(x, y)?.closest("tr") === el.closest("tr") };
+      });
+      check(point.sameRow, `${tag}: another row intercepted the pointer`);
+      await page.mouse.click(point.x, point.y);
+      const detail = page.getByRole("dialog", { name: label, exact: true });
+      await detail.waitFor();
+      const chart = detail.getByRole("slider");
+      check((await chart.getAttribute("aria-label"))?.startsWith(label + ","), `${tag}: wrong usage chart`);
+      await chart.focus();
+      for (const key of ["Tab", "Shift+Tab"]) {
+        await page.keyboard.press(key);
+        check(await detail.evaluate((el) => el.contains(document.activeElement)), `${tag}: ${key} escaped details`);
+      }
+      if (action === "close") await detail.locator("header button").click();
+      else if (action === "outside") await page.mouse.click(10, 10);
+      else await page.keyboard.press("Escape");
+      await detail.waitFor({ state: "detached" });
+      check(await trigger.evaluate((el) => el === document.activeElement), `${tag}: focus did not return to the model`);
+      await agents.click();
+      const list = page.getByRole("listbox").filter({ has: page.getByRole("option", { name: await agents.innerText(), exact: true }) });
+      await list.waitFor();
+      await page.keyboard.press("Escape");
+      await list.waitFor({ state: "detached" });
+      check(await screen.isVisible() && !(await detail.count()), `${tag}: Usage closed or model reopened`);
+    }
+  }
 }
 
 /** Providers stack at every width. Narrow rows put the bar below the value. */
@@ -1486,6 +1534,14 @@ async function stashChecks(page, locale, touch = false) {
 /** A short phone with pending approvals. The thread list, Find and the message box stay usable. */
 async function phoneChecks(locale) {
   const { page, context } = await open(locale, undefined, { viewport: { width: 320, height: 568 }, hasTouch: true, isMobile: true });
+  try {
+    await phoneThreadChecks(page, locale);
+  } finally {
+    await context.close();
+  }
+}
+
+async function phoneThreadChecks(page, locale) {
   const requests = page.locator(".thread-rail [role=region] button[aria-expanded]");
   await requests.waitFor();
   const list = page.locator("nav [data-scroll-box]").first();
@@ -1493,6 +1549,21 @@ async function phoneChecks(locale) {
   await requests.tap();
   await page.locator(".thread-rail [data-card]").first().waitFor();
   await requests.tap();
+
+  // Back dismisses model details before Usage, then returns to the thread list.
+  await page.getByRole("button", { name: USAGE[locale], exact: true }).tap();
+  const usage = page.getByRole("dialog", { name: USAGE[locale], exact: true });
+  const model = usage.locator("tbody button").first();
+  const detail = page.getByRole("dialog", { name: await model.locator("span").first().innerText(), exact: true });
+  await model.tap();
+  await detail.waitFor();
+  await page.waitForFunction(() => history.state?.layers === 2);
+  await page.evaluate(() => history.back());
+  await detail.waitFor({ state: "detached" });
+  check(await model.evaluate((el) => el === document.activeElement), `${locale} phone: Back did not return to the model`);
+  await page.evaluate(() => history.back());
+  await usage.waitFor({ state: "detached" });
+
   await page.getByRole("navigation").getByRole("button", { name: /^xterm\.js terminal panel/ }).first().tap();
   const field = page.locator("main [data-composer]");
   await field.waitFor();
@@ -1522,7 +1593,6 @@ async function phoneChecks(locale) {
     const r = button.getBoundingClientRect();
     return button.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
   }), `${locale} phone: home approval hides Send`);
-  await context.close();
 }
 
 /** Editing must not consume a late clipboard result intended for an older selection. */
