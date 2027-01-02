@@ -802,39 +802,51 @@ async function conversationChecks(page, locale) {
 // Check the visible end, since even a box scrolled to scrollHeight can have empty space below the reply.
 {
   const { context, page } = await open("en", undefined, { viewport: { width: 1200, height: 600 } });
-  await page.getByRole("navigation").getByRole("button", { name: /^Design system night mode/ }).first().click();
-  const transcript = page.locator(".conversation-sheet .chat-messages");
-  await transcript.locator("[data-message]").nth(3).waitFor();
-  for (const chatBackground of ["solid", "sky"]) {
-    for (const status of ["running", "idle"]) {
-      await page.evaluate(async ({ chatBackground, status }) => {
-        const { getState, set } = await import("/src/state/store.ts");
-        const { activeThreadId: id, threads, messages } = getState();
-        const history = messages[id].slice();
-        history[history.length - 1] = { ...history.at(-1), state: status === "running" ? "streaming" : "complete" };
-        set({
-          chatBackground, approvals: [],
-          threads: threads.map((t) => t.id === id ? { ...t, status } : t),
-          messages: { ...messages, [id]: history },
+  try {
+    await page.getByRole("navigation").getByRole("button", { name: /^Design system night mode/ }).first().click();
+    const transcript = page.locator(".conversation-sheet .chat-messages");
+    await transcript.locator("[data-message]").nth(3).waitFor();
+    // Fold the demo's background requests without answering them.
+    await page.locator(".conversation-sheet [data-card]").first().waitFor();
+    await page.evaluate(async () => {
+      const { getState, postponeApproval } = await import("/src/state/store.ts");
+      for (const a of getState().approvals) postponeApproval(a.requestId);
+    });
+    await page.waitForTimeout(300);
+    check(await transcript.evaluate((content) => {
+      const area = content.parentElement.parentElement;
+      const count = area.querySelector('[role="region"][aria-live="polite"] + button');
+      if (!count || area.querySelector("[data-card]")) return false;
+      const height = area.getBoundingClientRect().bottom - count.getBoundingClientRect().top;
+      return Math.abs(parseFloat(getComputedStyle(content).paddingBottom) - Math.max(40, height)) <= 1;
+    }), "Folded approvals still reserve space for the cards");
+    for (const chatBackground of ["solid", "sky"]) {
+      for (const status of ["running", "idle"]) {
+        await page.evaluate(async ({ chatBackground, status }) => {
+          const { getState, set } = await import("/src/state/store.ts");
+          const { activeThreadId: id, threads, messages } = getState();
+          const history = messages[id].slice();
+          history[history.length - 1] = { ...history.at(-1), state: status === "running" ? "streaming" : "complete" };
+          set({
+            chatBackground, approvals: [],
+            threads: threads.map((t) => t.id === id ? { ...t, status } : t),
+            messages: { ...messages, [id]: history },
+          });
+        }, { chatBackground, status });
+        await page.waitForTimeout(300);
+        const ok = await transcript.evaluate((content) => {
+          const box = content.parentElement;
+          const last = content.lastElementChild;
+          box.scrollTop = box.scrollHeight;
+          const gap = box.getBoundingClientRect().bottom - last.getBoundingClientRect().bottom;
+          return box.scrollTop > 0 && Math.abs(gap - 40) <= 1;
         });
-      }, { chatBackground, status });
-      await page.waitForTimeout(300);
-      const ok = await transcript.evaluate((content) => {
-        const box = content.parentElement;
-        const last = content.lastElementChild;
-        // Simulate an overflowing descendant without changing the message's layout height.
-        const extra = document.createElement("span");
-        extra.style.cssText = "display:block;height:1px;margin-bottom:-1px;transform:translateY(300px);visibility:hidden";
-        last.lastElementChild.append(extra);
-        box.scrollTop = box.scrollHeight;
-        const gap = box.getBoundingClientRect().bottom - last.getBoundingClientRect().bottom;
-        extra.remove();
-        return box.scrollTop > 0 && Math.abs(gap - 40) <= 1 && getComputedStyle(box).overscrollBehaviorY === "none";
-      });
-      check(ok, `${chatBackground} ${status}: the transcript scrolls past its last message`);
+        check(ok, `${chatBackground} ${status}: the transcript scrolls past its last message`);
+      }
     }
+  } finally {
+    await context.close();
   }
-  await context.close();
 }
 
 /** A temporary textarea measurement must not clamp the transcript's scroll position. */

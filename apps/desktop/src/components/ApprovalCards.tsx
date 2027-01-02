@@ -70,6 +70,7 @@ function Stack({ waiting, place, overPanel, folded, asking }: { waiting: Pending
   const [all, setAll] = useState(false);
   const area = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
+  const counter = useRef<HTMLButtonElement>(null);
   const inThread = place === "thread";
   const inList = place === "list";
   // In the list, the stack itself is only as tall as the cards it shows.
@@ -95,11 +96,13 @@ function Stack({ waiting, place, overPanel, folded, asking }: { waiting: Pending
   const narrow = width < (inThread ? 800 : 1200);
   // In a small window, the composer of the home screen comes before a message on two lines.
   const above = narrow && !inThread ? (height < 680 ? "bottom-14" : "bottom-20") : narrow || rest || unfolded ? "bottom-10" : "bottom-0";
-  useClearance(area, list, inThread && !beside, above);
+  // The empty list still has padding. Switch the observer immediately when the last card goes away.
+  useClearance(area, shown.length ? list : counter, inThread && !beside, above);
 
   const toggle = (rest > 0 || unfolded) && (
     <button
       type="button"
+      ref={counter}
       aria-expanded={unfolded}
       data-panel-approvals={overPanel || undefined}
       onClick={() => {
@@ -154,13 +157,15 @@ export function useSize(ref: RefObject<HTMLElement | null>, parent = false) {
 }
 
 /** Keeps the end of the thread above the cards that cover it: `--approval-cards` pads the messages (ThreadView). */
-function useClearance(area: RefObject<HTMLDivElement | null>, list: RefObject<HTMLDivElement | null>, covering: boolean, above: string) {
+function useClearance(area: RefObject<HTMLDivElement | null>, overlay: RefObject<HTMLElement | null>, covering: boolean, above: string) {
   useLayoutEffect(() => {
-    const thread = area.current?.parentElement;
-    const cards = list.current;
-    if (!covering || !thread || !cards) return;
+    const layer = area.current;
+    const thread = layer?.parentElement;
+    const element = overlay.current;
+    if (!covering || !layer || !thread || !element) return;
     const measure = () => {
-      thread.style.setProperty("--approval-cards", `${thread.getBoundingClientRect().bottom - cards.getBoundingClientRect().top}px`);
+      // Both overlays are positioned relative to the layer. Ignore the counter’s entrance animation.
+      thread.style.setProperty("--approval-cards", `${layer.clientHeight - element.offsetTop}px`);
     };
     // The follow observer watches the transcript including its padding. Changing that
     // padding inside a resize notification could resize a shallower observed element.
@@ -170,13 +175,13 @@ function useClearance(area: RefObject<HTMLDivElement | null>, list: RefObject<HT
       frame = requestAnimationFrame(measure);
     });
     measure();
-    observer.observe(cards);
+    observer.observe(element);
     return () => {
       cancelAnimationFrame(frame);
       observer.disconnect();
       thread.style.removeProperty("--approval-cards");
     };
-  }, [area, list, covering, above]);
+  }, [area, overlay, covering, above]);
 }
 
 /** Once a card is gone, those above slide down to its place. Tells when, so that a double click never answers the next one. */
