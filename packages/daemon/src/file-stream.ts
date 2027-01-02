@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { pipeline } from "node:stream/promises";
 import { fileType, type FileView } from "@yume/protocol";
+import { TAURI_ORIGINS, type DaemonConfig } from "./config.ts";
 import { canOpenDocument } from "./file-system.ts";
 import { textPreview, withView, type FileRoots } from "./files.ts";
 
@@ -14,10 +15,27 @@ interface Grant {
   expires: number;
 }
 
+type PreviewOrigins = Pick<DaemonConfig, "allowedOrigins" | "publicUrl">;
+
+/** Only emit exact origins. Never copy a request header, wildcard or CSP syntax into the policy. */
+function frameAncestors({ allowedOrigins, publicUrl }: PreviewOrigins) {
+  const sources = new Set<string>(["'self'", ...TAURI_ORIGINS]);
+  const origins = publicUrl ? [...allowedOrigins, new URL(publicUrl).origin] : allowedOrigins;
+  for (const origin of origins) {
+    const url = URL.parse(origin);
+    if (url?.origin === origin && /^https?:\/\/(?:[a-z0-9.-]+|\[[a-f0-9:]+\])(?::\d+)?$/i.test(origin)) sources.add(origin);
+  }
+  return "frame-ancestors " + [...sources].join(" ");
+}
+
 /** A script-free document on the issuing daemon. Its only variable is a server-minted
  * hex token. Relative URLs preserve any reverse proxy prefix and native Range requests. */
-function previewPage(ticket: string, mime: string, req: IncomingMessage, res: ServerResponse) {
+function previewPage(ticket: string, mime: string, ancestors: string, req: IncomingMessage, res: ServerResponse) {
   const pdf = mime === "application/pdf";
+  if (!pdf && !/^(image|audio|video)\/[a-z0-9.+-]+$/.test(mime)) {
+    res.writeHead(415).end();
+    return;
+  }
   const image = mime.startsWith("image/");
   const tag = mime.startsWith("audio/") ? "audio" : "video";
   const source = pdf ? "object-src" : image ? "img-src" : "media-src";
@@ -26,7 +44,7 @@ function previewPage(ticket: string, mime: string, req: IncomingMessage, res: Se
     : `<${tag} controls playsinline src="../${ticket}"></${tag}>`;
   res.writeHead(200, {
     "Content-Type": "text/html; charset=utf-8",
-    "Content-Security-Policy": `default-src 'none'; ${source} 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'`,
+    "Content-Security-Policy": `default-src 'none'; ${source} 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; ${ancestors}`,
   });
   res.end(req.method === "HEAD" ? undefined : `<!doctype html>
 <style>
@@ -43,7 +61,11 @@ export class FileStreams {
   private revoked = new WeakSet<object>();
   private grants = new Map<string, Grant>();
 
-  constructor(private roots: (threadId: string) => FileRoots) {}
+  private readonly ancestors: string;
+
+  constructor(private roots: (threadId: string) => FileRoots, config: PreviewOrigins) {
+    this.ancestors = frameAncestors(config);
+  }
 
   revoke(session: object) {
     this.revoked.add(session);
@@ -71,14 +93,14 @@ export class FileStreams {
     res.setHeader("Cache-Control", "private, no-store");
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Referrer-Policy", "no-referrer");
-    res.setHeader("Content-Security-Policy", "default-src 'none'; object-src 'self'; style-src 'unsafe-inline'; base-uri 'none'");
+    res.setHeader("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'");
     const frame = resource.startsWith("frame/");
     const pdf = resource.startsWith("pdf/");
     const ticket = frame ? resource.slice(6) : pdf ? resource.slice(4) : resource;
     const grant = this.grants.get(ticket);
     if (!grant || this.revoked.has(grant.session) || grant.expires <= Date.now()) return res.writeHead(401).end();
     if (req.method !== "GET" && req.method !== "HEAD") return res.writeHead(405, { Allow: "GET, HEAD" }).end();
-    if (frame) return previewPage(ticket, grant.mime, req, res);
+    if (frame) return previewPage(ticket, grant.mime, this.ancestors, req, res);
     if (pdf !== (grant.mime === "application/pdf")) return res.writeHead(401).end();
     try {
       await withView(this.roots(grant.threadId), grant.path, async (at, handle, size) => {
@@ -88,8 +110,11 @@ export class FileStreams {
         }
         if (at.real !== grant.real) throw new Error("File changed");
         grant.expires = Date.now() + lifetime;
-        if (grant.mime === "image/svg+xml") {
-          res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox");
+        // A nested PDF checks every ancestor, including the outer desktop app.
+        if (pdf) {
+          res.setHeader("Content-Security-Policy", `default-src 'none'; object-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; ${this.ancestors}`);
+        } else if (grant.mime === "image/svg+xml") {
+          res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox; frame-ancestors 'none'");
         }
         res.setHeader("Accept-Ranges", "bytes");
         res.setHeader("Content-Type", grant.mime);

@@ -156,7 +156,7 @@ export function startServer(deps: ServerDeps): Promise<Server> {
     const thread = requireThread(threadId);
     return { cwd: thread.cwd, attachments: join(config.dataDir, "attachments", thread.id) };
   };
-  const streams = new FileStreams(fileRoots);
+  const streams = new FileStreams(fileRoots, config);
   const requireProject = (projectId: string) => {
     const project = store.getProject(projectId);
     if (!project) throw new RpcError("not_found", "Project not found");

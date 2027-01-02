@@ -17,7 +17,11 @@ const attachments = join(dir, "attachments", "one");
 const movie = join(cwd, "my clip.MP4");
 const secret = join(dir, "outside.mp4");
 const session = {};
-const streams = new FileStreams(() => ({ cwd, attachments }));
+const streams = new FileStreams(() => ({ cwd, attachments }), {
+  allowedOrigins: ["http://localhost:1420", "https://app.example:8443", "https://*.example", "https://invalid.example; script-src *"],
+  publicUrl: "https://public.example/prefix",
+});
+const ancestors = "frame-ancestors 'self' tauri://localhost http://tauri.localhost https://tauri.localhost http://localhost:1420 https://app.example:8443 https://public.example";
 const view = (path: string) => streams.view(session, "one", path);
 const server = createServer((req, res) => void streams.serve(req.url!.slice(1), req, res));
 let origin: string;
@@ -155,7 +159,7 @@ it("sandboxes direct SVG navigation and restricts the PDF route to PDF grants", 
   const svg = await link("image.svg");
   const response = await fetch(svg);
   expect(response.headers.get("content-type")).toBe("image/svg+xml");
-  expect(response.headers.get("content-security-policy")).toBe("default-src 'none'; style-src 'unsafe-inline'; sandbox");
+  expect(response.headers.get("content-security-policy")).toBe("default-src 'none'; style-src 'unsafe-inline'; sandbox; frame-ancestors 'none'");
   expect((await fetch(svg.replace(origin, origin + "pdf/"))).status).toBe(401);
   const pdf = await link("doc.pdf");
   expect((await fetch(pdf)).status).toBe(401);
@@ -178,7 +182,10 @@ it("serves only script-free, same-origin media frames for live tickets", async (
     if (!("ticket" in result)) throw new Error("Missing ticket");
     const url = origin + "frame/" + result.ticket;
     const response = await fetch(url);
-    expect(response.headers.get("content-security-policy")).toContain("default-src 'none'; " + directive + " 'self'");
+    const policy = response.headers.get("content-security-policy")!;
+    expect(policy).toContain("default-src 'none'; " + directive + " 'self'");
+    expect(policy.split("; ")).toContain(ancestors);
+    expect(policy).not.toContain("*");
     expect(response.headers.get("referrer-policy")).toBe("no-referrer");
     const html = await response.text();
     expect(html).toContain("<" + tag + " ");
@@ -187,8 +194,22 @@ it("serves only script-free, same-origin media frames for live tickets", async (
     const relative = /(?:src|data)="([^"]+)"/.exec(html)![1]!;
     const range = await fetch(new URL(relative, url), { headers: { Range: "bytes=3-5" } });
     expect(range.status).toBe(206);
+    expect(range.headers.get("content-security-policy")!.split("; ")).toContain(tag === "object" ? ancestors : "frame-ancestors 'none'");
     expect(await range.text()).toBe("345");
     streams.revoke(client);
     expect((await fetch(url)).status).toBe(401);
   }
 });
+
+it.each(["text/plain", "text/html", "application/zip", "application/pdfx", "video/"])(
+  "rejects a live grant for %s at the frame endpoint",
+  async (mime) => {
+    // Simulate a future grant type without allowing the normal minting path to issue it.
+    const file = await view(movie);
+    if (!("ticket" in file)) throw new Error("Missing ticket");
+    streams["grants"].get(file.ticket)!.mime = mime;
+    const response = await fetch(origin + "frame/" + file.ticket);
+    expect(response.status).toBe(415);
+    expect(await response.text()).toBe("");
+  },
+);
