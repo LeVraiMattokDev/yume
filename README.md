@@ -37,7 +37,7 @@ The [full feature list](docs/FEATURES.md) also covers dictation, usage and limit
 
 **Windows:** download `Yume_x.y.z_x64-setup.exe` from the [latest release](https://github.com/LeVraiMattokDev/yume/releases/latest) and run it. You only need to install and sign in to at least one agent. The installer is not code signed yet, so SmartScreen asks for confirmation (More info, Run anyway).
 
-For **Linux x86_64 Nightly**, download the `.AppImage` from the [Nightly release](https://github.com/LeVraiMattokDev/yume/releases/tag/nightly), save it in a writable folder, mark it executable and launch it. It needs Ubuntu 24.04 or an equivalent distribution (glibc 2.39 or later). Keep launching the AppImage to receive updates.
+For **Linux x86_64 Nightly**, download the `.AppImage` from the [Nightly release](https://github.com/LeVraiMattokDev/yume/releases/tag/nightly), save it in a writable folder, mark it executable and launch it. It targets Ubuntu 24.04 or an equivalent distribution (glibc 2.39 or later). On glibc 2.39, the integrated terminal falls back to a basic terminal, because its native module needs glibc 2.42. Keep launching the AppImage to receive updates.
 
 **Linux and macOS:** [build from source](docs/SETUP.md#build-from-source).
 

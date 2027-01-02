@@ -18,7 +18,7 @@ Only `main` uses the release signing credentials below. The publish job checks t
 
 To opt in before the first stable release with the picker, close Yume and run the Windows installer or make the Linux AppImage executable and launch it from a writable directory. Use the assets from the rolling [Nightly release](https://github.com/LeVraiMattokDev/yume/releases/tag/nightly). With no saved preference, this build follows Nightly immediately.
 
-The Linux runner sets the oldest system the AppImage starts on: built on Ubuntu 24.04, it needs glibc 2.39 or later. Ubuntu 22.04 and Debian 12 are too old. Update this requirement here and in the README when the runner changes.
+The Linux runner sets the oldest system the AppImage starts on: built on Ubuntu 24.04, it targets glibc 2.39 or later. Ubuntu 22.04 and Debian 12 are too old. The native terminal module (node-pty) currently needs glibc 2.42, so on glibc 2.39 the integrated terminal uses its basic fallback. Update this requirement here and in the README when the runner changes.
 
 Other branches produce isolated preview installers without signing credentials or automatic updates. Only install builds from trusted branches.
 
